@@ -2,10 +2,28 @@ use crate::{
     discovery::{BackendState, executable},
     dto::{Catalog, DeleteResult, LaunchMode, SessionDetail},
     launcher,
+    monitor_http::{EndpointInput, Monitor, Update},
     mutation::ExitDecision,
 };
 use std::{process::Command, sync::Arc};
 use tauri::State;
+
+#[tauri::command]
+fn monitor_start(
+    endpoints: Vec<EndpointInput>,
+    on_update: tauri::ipc::Channel<Update>,
+    monitor: State<'_, Monitor>,
+) -> std::result::Result<u32, &'static str> {
+    monitor.start(endpoints, on_update)
+}
+
+#[tauri::command]
+fn monitor_stop(
+    subscription_id: u32,
+    monitor: State<'_, Monitor>,
+) -> std::result::Result<(), &'static str> {
+    monitor.stop(subscription_id)
+}
 
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> crate::error::Result<T> + Send + 'static,
@@ -66,7 +84,10 @@ pub fn run() -> std::result::Result<(), tauri::Error> {
     let state = Arc::new(BackendState::default());
     let app = tauri::Builder::default()
         .manage(Arc::clone(&state))
+        .manage(Monitor::default())
         .invoke_handler(tauri::generate_handler![
+            monitor_start,
+            monitor_stop,
             get_catalog,
             get_session_detail,
             launch_session,

@@ -6,6 +6,12 @@ pub mod dto;
 pub mod error;
 mod grouping;
 pub mod launcher;
+#[cfg(any(feature = "desktop", test))]
+mod monitor;
+#[cfg(feature = "desktop")]
+mod monitor_http;
+#[cfg(test)]
+mod monitor_tests;
 pub mod mutation;
 pub mod open_directory;
 mod preview;

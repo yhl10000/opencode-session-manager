@@ -62,6 +62,8 @@ Deletion requires a modal confirmation before IPC invocation. The backend checks
 
 ## Compatibility and failure behavior
 
+Live Monitor is separate from the SQLite catalog and receives only read-only OpenCode V2 API snapshots and events through Rust. See [Live Monitor](live-monitor.md) for connection behavior and status semantics.
+
 The database interface supports V1 `session`/`message`/`part` and V2 `session_v2`/`session_message`/`session_part` table fields and JSON shapes. It does not require the `project` table for directory grouping. OpenCode may change these shapes. If required data cannot be read, catalog or detail loading can fail; the manager does not repair the database. Version-aware mutation adapters preserve V1 while handling the V2 CLI and HTTP contracts. `scripts/v2-native-smoke.ps1` exercises actual discovery and mutation functions in an isolated V2 database; frontend fixture tests and synthetic CLI launcher tests cover different boundaries and do not certify an interactive TUI.
 
 Opening a session also requires Windows Terminal, PowerShell 7, and an existing recorded working directory. Initial discovery errors are cached until the manager restarts. A semicolon in the PowerShell executable path is rejected; a semicolon in a working directory is carried inside the encoded script. Terminal process creation is asynchronous and the app cannot guarantee that the TUI is ready.

@@ -14,6 +14,8 @@ The installer uses Tauri's default WebView2 download bootstrapper: if WebView2 R
 
 ## Features
 
+- **Live Monitor:** View running, retrying and idle sessions across local OpenCode V2 services, including linked child sessions and last observed activity. See [setup and limits](docs/live-monitor.md).
+
 - Light, dark, and system theme modes, switchable instantly and remembering your choice; dark mode is retained by default.
 
 - Supports Simplified Chinese and English. On first launch, the language is chosen by system language (Simplified Chinese for Chinese, English for other languages), and can be switched instantly via the top language menu. Language is stored locally and does not affect filtering or pinned preferences. Dates and relative times change with language; session titles, content, paths, models, and technical error details remain in their original text.

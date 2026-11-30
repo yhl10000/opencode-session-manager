@@ -1,7 +1,7 @@
 use crate::dto::{Project, SessionSummary};
 use std::collections::BTreeMap;
 
-fn normalized_directory(directory: &str) -> String {
+pub(crate) fn normalized_directory(directory: &str) -> String {
     let replaced = directory.replace('\\', "/");
     let trimmed = replaced.trim_end_matches('/');
     let drive_root = replaced.ends_with('/')

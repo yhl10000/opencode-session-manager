@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { DeleteDialog } from "./components/DeleteDialog";
 import { DetailPanel } from "./components/DetailPanel";
 import { Explorer } from "./components/Explorer";
+import { LiveMonitor } from "./components/LiveMonitor";
 import { RenameDialog } from "./components/RenameDialog";
 import { type MenuPosition, SessionMenu } from "./components/SessionMenu";
 import { StatePanel } from "./components/StatePanel";
@@ -29,6 +30,7 @@ function Workspace() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuPosition | null>(null);
   const [counts, setCounts] = useState({ projects: 0, sessions: 0 });
+  const [workspaceTab, setWorkspaceTab] = useState<"sessions" | "monitor">("sessions");
   const closeMenu = useCallback(() => setMenu(null), []);
   const actions = useActions();
   const selected = catalog?.sessions.find((session) => session.id === selectedId);
@@ -101,8 +103,26 @@ function Workspace() {
           </button>
         </div>
       </header>
-      <main className="workspace">
-        {!desktop ? (
+      <nav className="workspace-nav" aria-label={t("appTitle")}>
+        <button
+          type="button"
+          aria-current={workspaceTab === "sessions" ? "page" : undefined}
+          onClick={() => setWorkspaceTab("sessions")}
+        >
+          {t("sessionsTab")}
+        </button>
+        <button
+          type="button"
+          aria-current={workspaceTab === "monitor" ? "page" : undefined}
+          onClick={() => setWorkspaceTab("monitor")}
+        >
+          {t("monitorTab")}
+        </button>
+      </nav>
+      <main className={`workspace ${workspaceTab === "monitor" ? "monitor-workspace" : ""}`}>
+        {workspaceTab === "monitor" ? (
+          <LiveMonitor desktop={desktop} actions={actions} />
+        ) : !desktop ? (
           <StatePanel kind="desktop" title={t("desktopRequired")}>
             {t("desktopExplanation")}
           </StatePanel>

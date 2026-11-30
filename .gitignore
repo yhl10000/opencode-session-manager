@@ -28,4 +28,5 @@ playwright-report/
 release-assets/
 docs/*
 !docs/architecture.md
+!docs/live-monitor.md
 !docs/v2-compatibility.md
