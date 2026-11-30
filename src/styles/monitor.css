@@ -1,3 +1,15 @@
+:root {
+  --monitor-running-ink: #45ddcf;
+  --monitor-running-glow: color-mix(in srgb, #45ddcf 28%, transparent);
+  --monitor-shell-ink: #d3a6ff;
+  --monitor-shell-wash: color-mix(in srgb, #9d5bd8 25%, var(--panel));
+}
+:root[data-theme="light"] {
+  --monitor-running-ink: #087c72;
+  --monitor-running-glow: color-mix(in srgb, #087c72 22%, transparent);
+  --monitor-shell-ink: #63358e;
+  --monitor-shell-wash: color-mix(in srgb, #8b57bc 12%, var(--panel));
+}
 .workspace-nav {
   display: flex;
   gap: var(--s2);
@@ -78,11 +90,27 @@
 }
 .live-counts {
   display: grid;
+  border: 0;
+  min-inline-size: 0;
+  margin: 0;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: var(--s2);
+  padding: 0;
+}
+.live-counts-legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
 }
 .live-count {
   display: grid;
+  width: 100%;
   min-width: 0;
   grid-template-columns: auto 1fr;
   align-items: center;
@@ -91,6 +119,18 @@
   border: var(--line) solid var(--subtle);
   border-radius: var(--r3);
   background: color-mix(in srgb, var(--panel) 90%, transparent);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+.live-count:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+}
+.live-count[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 44%, transparent);
 }
 .live-count strong {
   grid-row: span 2;
@@ -216,7 +256,7 @@
 }
 .live-toolbar {
   display: grid;
-  grid-template-columns: minmax(240px, 1fr) minmax(150px, 190px) minmax(150px, 190px);
+  grid-template-columns: minmax(240px, 1fr) minmax(150px, 190px);
   align-items: end;
   gap: var(--s3);
   margin-bottom: var(--s3);
@@ -241,12 +281,30 @@
 .instance-summary {
   display: grid;
   min-height: 52px;
-  grid-template-columns: auto minmax(100px, 1fr) auto auto auto auto;
+  grid-template-columns: auto auto minmax(100px, 1fr) auto auto auto auto;
   align-items: center;
   gap: var(--s2);
   padding: var(--s2) var(--s3);
   cursor: pointer;
   list-style-position: inside;
+}
+.instance-summary,
+.project-tree > summary,
+.worktree-tree > summary,
+.child-tree > summary {
+  list-style: none;
+}
+.instance-summary::-webkit-details-marker,
+.project-tree > summary::-webkit-details-marker,
+.worktree-tree > summary::-webkit-details-marker,
+.child-tree > summary::-webkit-details-marker {
+  display: none;
+}
+.disclosure-chevron {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--muted);
 }
 .instance-name {
   overflow: hidden;
@@ -297,6 +355,19 @@
   font-size: 11px;
   line-height: 1.45;
   white-space: nowrap;
+}
+.live-session-select .live-badge.status-busy,
+.live-session-select .live-badge.status-running,
+.live-details .live-badge.status-busy,
+.live-details .live-badge.status-running {
+  border-color: color-mix(in srgb, var(--monitor-running-ink) 72%, transparent);
+  color: var(--monitor-running-ink);
+  box-shadow: 0 0 7px var(--monitor-running-glow);
+}
+.live-session-select .live-badge.status-retry,
+.live-details .live-badge.status-retry {
+  border-color: color-mix(in srgb, var(--warning) 74%, transparent);
+  box-shadow: 0 0 5px color-mix(in srgb, var(--warning) 26%, transparent);
 }
 .instance-state.online,
 .status-busy,
@@ -358,9 +429,13 @@
 .project-tree > summary span,
 .worktree-tree > summary span,
 .child-tree > summary span {
-  margin-left: auto;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+.project-tree > summary > :last-child,
+.worktree-tree > summary > :last-child,
+.child-tree > summary > :last-child {
+  margin-left: auto;
 }
 .worktree-tree {
   margin-left: var(--s3);
@@ -368,15 +443,44 @@
 .session-tree {
   padding-left: var(--s2);
 }
+.live-load-more {
+  width: 100%;
+  min-height: 32px;
+  justify-content: flex-start;
+  margin: var(--s1) 0;
+  border-style: dashed;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
 .session-node {
   min-width: 0;
   margin-left: calc(var(--tree-depth, 0) * var(--s3));
 }
 .live-session-row {
   min-width: 0;
-  border-left: 2px solid transparent;
+  border-left: 3px solid transparent;
+}
+.live-session-row.active {
+  border-left-color: var(--monitor-running-ink);
+  background: color-mix(in srgb, var(--monitor-running-ink) 13%, var(--panel));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--monitor-running-ink) 72%, transparent),
+    0 0 14px var(--monitor-running-glow);
+}
+.live-session-row.retry {
+  border-left-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 9%, var(--panel));
 }
 .live-session-row.selected {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 56%, transparent);
+}
+.live-session-row.active.selected {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 66%, transparent),
+    0 0 14px var(--monitor-running-glow);
+}
+.live-session-row.selected:not(.active):not(.retry) {
   border-left-color: var(--accent);
 }
 .live-session-select {
@@ -404,6 +508,12 @@
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.shell-running-badge {
+  border-color: color-mix(in srgb, var(--monitor-shell-ink) 62%, transparent);
+  background: var(--monitor-shell-wash);
+  color: var(--monitor-shell-ink);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--monitor-shell-ink) 28%, transparent);
 }
 .live-session-select time,
 .session-id {
@@ -437,6 +547,29 @@
 .child-tree > summary {
   padding-top: var(--s1);
   padding-bottom: var(--s1);
+}
+.branch-activity-counts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+  margin-left: auto;
+}
+.branch-count {
+  display: inline-flex;
+  padding: 1px var(--s2);
+  border-radius: 999px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.branch-count.running {
+  background: color-mix(in srgb, var(--success) 13%, var(--panel));
+  color: var(--success);
+}
+.branch-count.retry {
+  background: color-mix(in srgb, var(--warning) 15%, var(--panel));
+  color: var(--warning);
 }
 .live-empty,
 .live-empty-filter {
@@ -520,6 +653,69 @@
   gap: var(--s2);
   padding: 0 var(--s4) var(--s4);
 }
+.live-shells {
+  padding: var(--s3) var(--s4);
+  border-top: var(--line) solid var(--subtle);
+}
+.live-shells h3 {
+  margin-bottom: var(--s2);
+  color: var(--secondary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.live-shells ul {
+  display: grid;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.live-shells li {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: start;
+  gap: var(--s2);
+}
+.shell-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+}
+.shell-exit-code {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.shell-command {
+  min-width: 0;
+  padding: var(--s2);
+  border-radius: var(--r2);
+  background: var(--inset);
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.live-shells .shell-status.status-running {
+  border-color: color-mix(in srgb, var(--monitor-shell-ink) 74%, transparent);
+  background: var(--monitor-shell-wash);
+  color: var(--monitor-shell-ink);
+  box-shadow: 0 0 7px color-mix(in srgb, var(--monitor-shell-ink) 32%, transparent);
+}
+.shell-status.status-exited {
+  background: var(--inset);
+  color: var(--muted);
+}
+.shell-status.status-timeout {
+  background: color-mix(in srgb, var(--warning) 14%, var(--panel));
+  color: var(--warning);
+}
+.shell-status.status-killed {
+  background: color-mix(in srgb, var(--error) 12%, var(--panel));
+  color: var(--error);
+}
 .live-details-empty {
   display: grid;
   min-height: 230px;
@@ -587,10 +783,10 @@
     margin-left: 26px;
   }
   .instance-summary {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
   }
   .instance-summary small {
-    grid-column: 2 / -1;
+    grid-column: 3 / -1;
   }
   .live-session-select {
     padding-right: var(--s2);

@@ -4,6 +4,14 @@ Open **Live Monitor** in the top navigation. A running, locally registered OpenC
 
 在顶部打开 **实时监视**。已运行且可验证的 V2 共享服务会自动接入；多个 TUI 窗口可能只对应一个服务。独立实例需添加本机地址；没有可连接端点的实例无法监控。
 
+Branches with running or retrying sessions expand by default. When nothing is running, the monitor opens the most recently used project and worktree so you can still see sessions. Opening an idle project also shows its most recent worktree without another click. Idle rows are loaded 20 at a time; active rows are not limited. Running and retrying rows are highlighted separately. Manual expand/collapse choices take precedence, and search can still reveal matching sessions inside collapsed branches.
+
+有运行中或重试中会话时，默认展开活动路径；全部空闲时，默认展开最近使用的项目和工作树。手动打开空闲项目也会直接显示其最近工作树中的会话。空闲会话每次显示 20 条，活动会话不受此限制。运行和重试分别高亮；手动展开或折叠优先，搜索仍可显示折叠分支里的匹配会话。
+
+Click a count card to filter the tree without clearing your search. **Running** keeps the parent paths and child branches of running sessions visible without adding context rows to the running count. **Total sessions** resets the filter; **Active instances** limits the tree to online or connecting services.
+
+点击顶部数字卡可直接筛选，不会清空搜索。「运行中」保留运行会话的上级路径和子会话，方便查看上下文，计数仍只包含正在运行的会话。「会话总数」恢复全量，「活动实例」仅显示在线或正在连接的服务。
+
 ## Add a second local instance
 
 For a service you already run, enter its loopback origin (e.g. `http://127.0.0.1:4096`) and its OpenCode server password if required. The monitor accepts up to 16 manually registered endpoints. The endpoint must use HTTP, a literal loopback address and an explicit port, with no path beyond `/`, query, fragment or credentials in the URL. Only the URL is saved. The monitor stops watching when you leave the tab; re-enter any manual password on return. Do not bind the test service to a public interface.
@@ -16,6 +24,7 @@ To test two independent instances, use two separate temporary home/data/state di
 - **Succeeded / Failed / Interrupted** describe the last reported execution, independently of its current status. Disappearing from the active list does not mean success.
 - Parent IDs show linked child sessions, not proof of agent delegation. A working directory is shown when a matching saved worktree is not available. Tool names and activity reflect what this monitor observed; tool input/output, prompt text, and raw errors are not displayed.
 - **Open in OpenCode** is available for sessions on the verified shared local service. A manually added service is not assumed to be the native launcher target; copy its Session ID instead.
+- **Shell** in the session details shows up to 12 observed commands (abbreviated if long), their state, and exit code when available. Linked background Shell commands also count as Running when the agent would otherwise be Idle or Unknown. On connection, the monitor looks for already-running Shell commands in up to 16 recently used locations and accepts only records with an explicit Session ID. It does not retrieve command output, attach to a terminal, or restore unobserved Shell history. Command arguments may contain sensitive data; check screenshots before sharing them.
 
 ## API and limits
 

@@ -14,7 +14,7 @@ The installer uses Tauri's default WebView2 download bootstrapper: if WebView2 R
 
 ## Features
 
-- **Live Monitor:** View running, retrying and idle sessions across local OpenCode V2 services, including linked child sessions and last observed activity. See [setup and limits](docs/live-monitor.md).
+- **Live Monitor:** Filter running, retrying and idle sessions across local OpenCode V2 services. See linked child sessions and Shell command status, without showing command output. See [setup and limits](docs/live-monitor.md).
 
 - Light, dark, and system theme modes, switchable instantly and remembering your choice; dark mode is retained by default.
 

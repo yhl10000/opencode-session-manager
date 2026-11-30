@@ -1,5 +1,6 @@
 use crate::{
     discovery::{executable, is_v2, metadata_output},
+    grouping::normalized_directory,
     launcher::validate_session_id,
     monitor::{FrameReader, InstanceData, Session, State, now, validated_url},
 };
@@ -20,7 +21,7 @@ use std::{
 use tauri::ipc::Channel;
 use tokio::{
     task::JoinSet,
-    time::{Instant, MissedTickBehavior, interval, interval_at, sleep, timeout},
+    time::{Instant, MissedTickBehavior, interval, interval_at, sleep, timeout, timeout_at},
 };
 
 #[cfg(test)]
@@ -48,6 +49,11 @@ const EVENT_TYPES: &[&str] = &[
     "session.tool.called",
     "session.tool.success",
     "session.tool.failed",
+    "session.shell.started",
+    "session.shell.ended",
+    "shell.created",
+    "shell.exited",
+    "shell.deleted",
     "worktree.updated",
     "worktree.resolved",
 ];
@@ -383,6 +389,56 @@ async fn worktrees(client: &Client, endpoint: &Endpoint, project: &str) -> Optio
     )
 }
 
+fn recent_shell_locations(rows: &[Value]) -> Vec<String> {
+    let mut candidates: Vec<_> = rows
+        .iter()
+        .filter_map(|row| {
+            let directory = row["location"]["directory"]
+                .as_str()
+                .filter(|dir| !dir.is_empty())?;
+            Some((row["time"]["updated"].as_u64().unwrap_or(0), directory))
+        })
+        .collect();
+    candidates.sort_unstable_by_key(|&(updated, _)| std::cmp::Reverse(updated));
+    let mut seen = BTreeSet::new();
+    // shortcut: the Shell list is location-scoped; warm only recent locations to bound startup work.
+    candidates
+        .into_iter()
+        .map(|(_, directory)| directory)
+        .filter(|directory| seen.insert(normalized_directory(directory)))
+        .take(16)
+        .map(str::to_owned)
+        .collect()
+}
+
+async fn recover_shells(
+    client: &Client,
+    endpoint: &Endpoint,
+    locations: Vec<String>,
+    data: &mut InstanceData,
+) {
+    let mut pending = JoinSet::new();
+    for location in locations {
+        let request = request(
+            client,
+            endpoint,
+            "/api/shell",
+            &[("location[directory]", &location)],
+        );
+        pending.spawn(json_response(request));
+    }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while let Ok(Some(result)) = timeout_at(deadline, pending.join_next()).await {
+        if let Ok(Ok(response)) = result
+            && let Some(entries) = response["data"].as_array()
+        {
+            for entry in entries.iter().filter(|entry| entry["status"] == "running") {
+                data.observe_linked_shell(entry);
+            }
+        }
+    }
+}
+
 async fn watch(client: Client, endpoint: Endpoint, sink: Channel<Update>) {
     let mut data = InstanceData::default();
     let mut updated = None;
@@ -451,8 +507,10 @@ async fn connected(
         .iter()
         .filter_map(|row| row["projectID"].as_str().map(str::to_owned))
         .collect();
+    let shell_locations = recent_shell_locations(&rows);
     data.replace(rows, &running);
     data.worktrees.clear();
+    recover_shells(client, endpoint, shell_locations, data).await;
     *updated = Some(now());
     if !publish(sink, endpoint, State::Online, *updated, data, local) {
         return Ok(());

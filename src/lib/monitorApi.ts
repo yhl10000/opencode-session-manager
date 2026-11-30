@@ -7,6 +7,12 @@ const instanceSchema = z.object({
   state: z.enum(["connecting", "online", "disconnected", "unauthorized", "unsupported"]),
   updatedAt: z.number().finite().nullable(),
 });
+const shellSchema = z.object({
+  id: z.string(),
+  command: z.string(),
+  status: z.enum(["running", "exited", "timeout", "killed", "unknown"]),
+  exitCode: z.number().int().nullable(),
+});
 const sessionSchema = z.object({
   id: z.string(),
   parentId: z.string().nullable(),
@@ -24,12 +30,14 @@ const sessionSchema = z.object({
   activity: z.string().nullable(),
   delegated: z.boolean(),
   canOpen: z.boolean(),
+  shells: z.array(shellSchema).default([]),
 });
 export const monitorUpdateSchema = z.object({
   instance: instanceSchema,
   sessions: z.array(sessionSchema),
 });
-export type MonitorUpdate = z.infer<typeof monitorUpdateSchema>;
+export type ShellSnapshot = z.infer<typeof shellSchema>;
+export type MonitorUpdate = z.input<typeof monitorUpdateSchema>;
 export type MonitorEndpoint = { readonly url: string; readonly password?: string };
 
 export async function startMonitor(

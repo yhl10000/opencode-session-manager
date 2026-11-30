@@ -1,10 +1,30 @@
-import { Activity, CircleAlert, Copy, Plus, Server, Trash2 } from "lucide-react";
-import { type CSSProperties, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Activity,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  Copy,
+  Plus,
+  Server,
+  Trash2,
+} from "lucide-react";
+import {
+  type CSSProperties,
+  type FormEvent,
+  type MouseEvent as ReactMouseEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { useActions } from "../hooks/useActions";
 import { useLocale } from "../i18n/locale";
+import { PAGE_SIZE } from "../lib/catalog";
 import {
   type MonitorEndpoint,
   type MonitorUpdate,
+  type ShellSnapshot,
   startMonitor,
   stopMonitor,
 } from "../lib/monitorApi";
@@ -21,14 +41,90 @@ const activityMessages = {
 } as const;
 type InstanceData = MonitorUpdate;
 type LiveSession = MonitorUpdate["sessions"][number];
+type BranchActivity = { readonly running: number; readonly retry: number };
+type DisclosurePreferences = Readonly<Record<string, boolean>>;
+type TreePageCounts = Readonly<Record<string, number>>;
+type OverviewFilter = "total" | "running" | "retry" | "idle" | "activeInstances";
 type SelectedSession = { readonly instanceId: string; readonly sessionId: string };
 type SelectedLiveSession = { readonly instanceId: string; readonly session: LiveSession };
 type LiveActions = Pick<ReturnType<typeof useActions>, "perform" | "pending">;
+type RecentPath = {
+  readonly projectKey: string;
+  readonly worktree: string;
+  readonly updatedAt: number;
+  readonly stableKey: string;
+};
 
 function appendGroup<K, T>(groups: Map<K, T[]>, key: K, value: T): void {
   const items = groups.get(key);
   if (items) items.push(value);
   else groups.set(key, [value]);
+}
+
+function disclosureIsOpen(
+  preferences: DisclosurePreferences,
+  key: string,
+  defaultOpen: boolean,
+  temporaryOpen: boolean,
+): boolean {
+  return temporaryOpen || (preferences[key] ?? defaultOpen);
+}
+
+function recordDisclosureClick(
+  event: ReactMouseEvent<HTMLElement>,
+  key: string,
+  onChange: (key: string, open: boolean) => void,
+  temporaryOpen: boolean,
+): void {
+  event.preventDefault();
+  if (temporaryOpen) return;
+  const disclosure = event.currentTarget.closest("details");
+  if (disclosure instanceof HTMLDetailsElement) onChange(key, !disclosure.open);
+}
+
+function sumBranchActivity(
+  sessions: readonly LiveSession[],
+  activityBySession: ReadonlyMap<string, BranchActivity>,
+): BranchActivity {
+  return sessions.reduce(
+    (total, session) => {
+      const branch = activityBySession.get(session.id);
+      return branch
+        ? { running: total.running + branch.running, retry: total.retry + branch.retry }
+        : total;
+    },
+    { running: 0, retry: 0 },
+  );
+}
+
+function isActiveInstance(instance: MonitorUpdate["instance"]): boolean {
+  return instance.state === "online" || instance.state === "connecting";
+}
+
+function matchesSessionFilter(
+  session: LiveSession,
+  filter: Exclude<OverviewFilter, "total" | "activeInstances"> | null,
+): boolean {
+  if (filter === null) return true;
+  if (filter === "running") return session.status === "busy" || session.status === "running";
+  return session.status === filter;
+}
+
+function ActivityCounts({ counts }: { readonly counts: BranchActivity }) {
+  const { t } = useLocale();
+  if (counts.running === 0 && counts.retry === 0) return null;
+  return (
+    <span className="branch-activity-counts">
+      {counts.running > 0 && (
+        <span className="branch-count running">
+          {t("branchRunningCount", { count: counts.running })}
+        </span>
+      )}
+      {counts.retry > 0 && (
+        <span className="branch-count retry">{t("branchRetryCount", { count: counts.retry })}</span>
+      )}
+    </span>
+  );
 }
 
 export function isSafeMonitorEndpoint(value: string): boolean {
@@ -103,6 +199,121 @@ function sessionMatches(session: LiveSession, search: string): boolean {
   ].some((value) => value?.toLocaleLowerCase().includes(search));
 }
 
+function pathBasename(path: string): string | null {
+  const trimmed = path.trim().replace(/[\\/]+$/, "");
+  const basename = trimmed.split(/[\\/]/).at(-1);
+  if (!basename || basename === "." || basename === ".." || /^[a-z]:$/i.test(basename)) return null;
+  return basename;
+}
+
+function sessionProjectGroupId(session: LiveSession): string {
+  return session.projectId === null
+    ? `directory:${session.directory}`
+    : `project:${session.projectId}`;
+}
+
+function projectDisplayName(
+  projectId: string | null,
+  directory: string,
+  unnamed: string,
+  global: string,
+): string {
+  if (projectId?.toLowerCase() === "global") return global;
+  const basename = pathBasename(directory);
+  return basename && basename !== projectId ? basename : unnamed;
+}
+
+function latestUpdatedAt(sessions: readonly LiveSession[]): number {
+  return sessions.reduce(
+    (latest, session) => Math.max(latest, session.updatedAt ?? -Infinity),
+    -Infinity,
+  );
+}
+
+function mostRecentSession(sessions: readonly LiveSession[]): LiveSession | undefined {
+  return sessions.reduce<LiveSession | undefined>((latest, session) => {
+    if (!latest) return session;
+    const time = session.updatedAt ?? -Infinity;
+    const latestTime = latest.updatedAt ?? -Infinity;
+    return time > latestTime || (time === latestTime && session.id.localeCompare(latest.id) < 0)
+      ? session
+      : latest;
+  }, undefined);
+}
+
+function isMoreRecent(candidate: RecentPath, current: RecentPath | undefined): boolean {
+  return (
+    current === undefined ||
+    candidate.updatedAt > current.updatedAt ||
+    (candidate.updatedAt === current.updatedAt &&
+      candidate.stableKey.localeCompare(current.stableKey) < 0)
+  );
+}
+
+function mostRecentWorktree(
+  rootSessions: ReadonlyMap<string, LiveSession[]>,
+  statusFilter: Exclude<OverviewFilter, "total" | "activeInstances"> | null,
+): string | undefined {
+  let latest: RecentPath | undefined;
+  for (const [worktree, sessions] of rootSessions) {
+    const relevant = sessions.filter((session) => matchesSessionFilter(session, statusFilter));
+    if (!relevant.length) continue;
+    const candidate: RecentPath = {
+      projectKey: "",
+      worktree,
+      updatedAt: latestUpdatedAt(relevant),
+      stableKey: worktree,
+    };
+    if (isMoreRecent(candidate, latest)) latest = candidate;
+  }
+  return latest?.worktree;
+}
+
+function pageBranchRows(
+  sessions: readonly LiveSession[],
+  visible: ReadonlySet<string>,
+  activePaths: ReadonlySet<string>,
+  pageKey: string,
+  pageCounts: TreePageCounts,
+  searchActive: boolean,
+): { readonly sessions: LiveSession[]; readonly remaining: number } {
+  const candidates = sessions.filter(({ id }) => visible.has(id));
+  if (searchActive) return { sessions: candidates, remaining: 0 };
+  const limit = pageCounts[pageKey] ?? PAGE_SIZE;
+  let shownInactive = 0;
+  const shown = candidates.filter((session) => {
+    if (activePaths.has(session.id)) return true;
+    if (shownInactive >= limit) return false;
+    shownInactive += 1;
+    return true;
+  });
+  return { sessions: shown, remaining: candidates.length - shown.length };
+}
+
+function LoadMoreBranch({
+  remaining,
+  onLoadMore,
+}: {
+  readonly remaining: number;
+  readonly onLoadMore: () => void;
+}) {
+  const { t, number } = useLocale();
+  if (remaining <= 0) return null;
+  return (
+    <button className="live-load-more" type="button" onClick={onLoadMore}>
+      {t("loadMore", { count: number(Math.min(PAGE_SIZE, remaining)) })}
+    </button>
+  );
+}
+
+function DisclosureChevron({ open }: { readonly open: boolean }) {
+  return open ? (
+    <ChevronDown className="disclosure-chevron" aria-hidden="true" />
+  ) : (
+    <ChevronRight className="disclosure-chevron" aria-hidden="true" />
+  );
+}
+
 export function LiveMonitor({
   desktop,
   actions,
@@ -120,9 +331,11 @@ export function LiveMonitor({
   const [connecting, setConnecting] = useState(false);
   const [instances, setInstances] = useState<Record<string, InstanceData>>({});
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const [overviewFilter, setOverviewFilter] = useState<OverviewFilter>("total");
   const [sort, setSort] = useState<"activity" | "title">("activity");
   const [selected, setSelected] = useState<SelectedSession | null>(null);
+  const [disclosurePreferences, setDisclosurePreferences] = useState<Record<string, boolean>>({});
+  const [treePageCounts, setTreePageCounts] = useState<TreePageCounts>({});
   const sequence = useRef(0);
   const handle = useRef<{ readonly id: number; readonly sequence: number } | null>(null);
   const passwordsRef = useRef(passwords);
@@ -230,15 +443,44 @@ export function LiveMonitor({
         )
         .map(({ session }) => session.id),
     ).size;
-  const activeInstances = Object.values(instances).filter(
-    ({ instance }) => instance.state === "online" || instance.state === "connecting",
+  const activeInstances = Object.values(instances).filter(({ instance }) =>
+    isActiveInstance(instance),
   ).length;
+  const visibleInstances = Object.values(instances).filter(
+    ({ instance }) => overviewFilter !== "activeInstances" || isActiveInstance(instance),
+  );
+  const sessionFilter =
+    overviewFilter === "running" || overviewFilter === "retry" || overviewFilter === "idle"
+      ? overviewFilter
+      : null;
+  const candidateRecords = records.filter(
+    ({ instance }) => overviewFilter !== "activeInstances" || isActiveInstance(instance),
+  );
+  const matchingRecords = candidateRecords.filter(
+    ({ session }) =>
+      matchesSessionFilter(session, sessionFilter) &&
+      sessionMatches(session, search.trim().toLocaleLowerCase()),
+  );
   const searchTerm = search.trim().toLocaleLowerCase();
   const selectedSession = selected
     ? instances[selected.instanceId]?.sessions.find((session) => session.id === selected.sessionId)
     : undefined;
   const selectSession = (instanceId: string, session: LiveSession) =>
     setSelected({ instanceId, sessionId: session.id });
+  const changeDisclosure = useCallback((key: string, open: boolean) => {
+    setDisclosurePreferences((current) =>
+      current[key] === open ? current : { ...current, [key]: open },
+    );
+  }, []);
+  const loadMoreBranch = useCallback((key: string) => {
+    setTreePageCounts((current) => ({
+      ...current,
+      [key]: (current[key] ?? PAGE_SIZE) + PAGE_SIZE,
+    }));
+  }, []);
+  const selectOverviewFilter = (next: OverviewFilter) => {
+    setOverviewFilter((current) => (next === "total" || current === next ? "total" : next));
+  };
 
   return (
     <section className="live-monitor" aria-labelledby="live-monitor-title">
@@ -250,28 +492,59 @@ export function LiveMonitor({
           <h1 id="live-monitor-title">{t("liveTitle")}</h1>
           <p>{t("liveDescription")}</p>
         </div>
-        <div className="live-counts" aria-live="polite">
-          <div className="live-count live-count-primary">
+        <fieldset className="live-counts">
+          <legend className="live-counts-legend">{t("sessionOverviewFilters")}</legend>
+          <button
+            type="button"
+            className={`live-count ${overviewFilter === "total" ? "live-count-primary" : ""}`}
+            aria-label={`${t("totalLive")}: ${copies.size}`}
+            aria-pressed={overviewFilter === "total"}
+            onClick={() => selectOverviewFilter("total")}
+          >
             <strong>{copies.size}</strong>
             <span>{t("totalLive")}</span>
-          </div>
-          <div className="live-count">
+          </button>
+          <button
+            type="button"
+            className={`live-count ${overviewFilter === "running" ? "live-count-primary" : ""}`}
+            aria-label={`${t("runningCount")}: ${countSessions("running")}`}
+            aria-pressed={overviewFilter === "running"}
+            onClick={() => selectOverviewFilter("running")}
+          >
             <strong>{countSessions("running")}</strong>
             <span>{t("runningCount")}</span>
-          </div>
-          <div className="live-count">
+          </button>
+          <button
+            type="button"
+            className={`live-count ${overviewFilter === "retry" ? "live-count-primary" : ""}`}
+            aria-label={`${t("retryCount")}: ${countSessions("retry")}`}
+            aria-pressed={overviewFilter === "retry"}
+            onClick={() => selectOverviewFilter("retry")}
+          >
             <strong>{countSessions("retry")}</strong>
             <span>{t("retryCount")}</span>
-          </div>
-          <div className="live-count">
+          </button>
+          <button
+            type="button"
+            className={`live-count ${overviewFilter === "idle" ? "live-count-primary" : ""}`}
+            aria-label={`${t("idleCount")}: ${countSessions("idle")}`}
+            aria-pressed={overviewFilter === "idle"}
+            onClick={() => selectOverviewFilter("idle")}
+          >
             <strong>{countSessions("idle")}</strong>
             <span>{t("idleCount")}</span>
-          </div>
-          <div className="live-count">
+          </button>
+          <button
+            type="button"
+            className={`live-count ${overviewFilter === "activeInstances" ? "live-count-primary" : ""}`}
+            aria-label={`${t("activeInstances")}: ${activeInstances}`}
+            aria-pressed={overviewFilter === "activeInstances"}
+            onClick={() => selectOverviewFilter("activeInstances")}
+          >
             <strong>{activeInstances}</strong>
             <span>{t("activeInstances")}</span>
-          </div>
-        </div>
+          </button>
+        </fieldset>
       </header>
 
       <details className="monitor-settings" aria-label={t("endpointTitle")} open>
@@ -357,21 +630,6 @@ export function LiveMonitor({
           />
         </label>
         <label>
-          <span>{t("filterStatus")}</span>
-          <select
-            aria-label={t("filterStatus")}
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value)}
-          >
-            <option value="">{t("allStatuses")}</option>
-            <option value="busy">{t("statusBusy")}</option>
-            <option value="retry">{t("statusRetry")}</option>
-            <option value="running">{t("statusRunning")}</option>
-            <option value="idle">{t("statusIdle")}</option>
-            <option value="unknown">{t("statusUnknown")}</option>
-          </select>
-        </label>
-        <label>
           <span>{t("sortLive")}</span>
           <select
             aria-label={t("sortLive")}
@@ -386,39 +644,48 @@ export function LiveMonitor({
 
       <div className="live-layout">
         <section className="live-tree" aria-label={t("liveSessions")}>
-          {!Object.keys(instances).length ? (
+          {!visibleInstances.length ? (
             <div className="live-empty">
               <Activity aria-hidden="true" />
-              <h2>{t("liveEmpty")}</h2>
-              <p>{t("liveEmptyHelp")}</p>
+              <h2>
+                {overviewFilter === "activeInstances" ? t("noActiveInstances") : t("liveEmpty")}
+              </h2>
+              <p>
+                {overviewFilter === "activeInstances"
+                  ? t("noActiveInstancesHelp")
+                  : t("liveEmptyHelp")}
+              </p>
             </div>
           ) : (
-            Object.values(instances).map(({ instance, sessions }) => (
+            visibleInstances.map(({ instance, sessions }) => (
               <InstanceTree
                 key={instance.id}
                 data={{ instance, sessions }}
                 sessions={sessions}
                 locale={locale}
                 search={searchTerm}
-                statusFilter={statusFilter}
+                statusFilter={sessionFilter}
+                overviewFilter={overviewFilter}
                 sort={sort}
                 selected={selected?.instanceId === instance.id ? selected.sessionId : null}
                 copies={copies}
                 onSelect={selectSession}
+                disclosurePreferences={disclosurePreferences}
+                onDisclosureChange={changeDisclosure}
+                pageCounts={treePageCounts}
+                onLoadMore={loadMoreBranch}
               />
             ))
           )}
-          {records.length > 0 &&
-            !records.some(
-              ({ session }) =>
-                (statusFilter === "" || session.status === statusFilter) &&
-                sessionMatches(session, searchTerm),
-            ) && <p className="live-empty-filter">{t("noFilteredSessions")}</p>}
+          {candidateRecords.length > 0 && !matchingRecords.length && (
+            <p className="live-empty-filter">{t("noFilteredSessions")}</p>
+          )}
         </section>
         {selected && selectedSession ? (
           <LiveDetails
             selected={{ instanceId: selected.instanceId, session: selectedSession }}
             instance={instances[selected.instanceId]?.instance}
+            shells={selectedSession.shells ?? []}
             actions={actions}
             locale={locale}
           />
@@ -442,20 +709,30 @@ function InstanceTree({
   locale,
   search,
   statusFilter,
+  overviewFilter,
   sort,
   selected,
   copies,
   onSelect,
+  disclosurePreferences,
+  onDisclosureChange,
+  pageCounts,
+  onLoadMore,
 }: {
   readonly data: InstanceData;
   readonly sessions: readonly LiveSession[];
   readonly locale: string;
   readonly search: string;
-  readonly statusFilter: string;
+  readonly statusFilter: Exclude<OverviewFilter, "total" | "activeInstances"> | null;
+  readonly overviewFilter: OverviewFilter;
   readonly sort: "activity" | "title";
   readonly selected: string | null;
   readonly copies: ReadonlyMap<string, Set<string>>;
   readonly onSelect: (instanceId: string, session: LiveSession) => void;
+  readonly disclosurePreferences: DisclosurePreferences;
+  readonly onDisclosureChange: (key: string, open: boolean) => void;
+  readonly pageCounts: TreePageCounts;
+  readonly onLoadMore: (key: string) => void;
 }) {
   const { t } = useLocale();
   const index = new Map(sessions.map((session): [string, LiveSession] => [session.id, session]));
@@ -488,16 +765,39 @@ function InstanceTree({
   for (const session of sessions) {
     appendGroup(childSessions, parents.get(session.id) ?? null, session);
   }
+  const activityBySession = new Map<string, BranchActivity>();
+  const visited = new Set<string>();
+  const traversal = (childSessions.get(null) ?? []).map((session) => ({ session, exit: false }));
+  while (traversal.length > 0) {
+    const frame = traversal.pop();
+    if (!frame) continue;
+    const { session } = frame;
+    if (frame.exit) {
+      const descendants = sumBranchActivity(childSessions.get(session.id) ?? [], activityBySession);
+      activityBySession.set(session.id, {
+        running:
+          descendants.running + (session.status === "busy" || session.status === "running" ? 1 : 0),
+        retry: descendants.retry + (session.status === "retry" ? 1 : 0),
+      });
+    } else if (!visited.has(session.id)) {
+      visited.add(session.id);
+      traversal.push({ session, exit: true });
+      const descendants = childSessions.get(session.id) ?? [];
+      for (let index = descendants.length - 1; index >= 0; index -= 1) {
+        const child = descendants[index];
+        if (child && !visited.has(child.id)) traversal.push({ session: child, exit: false });
+      }
+    }
+  }
   const visible = new Set<string>();
   const directMatches = new Set(
     sessions
       .filter(
-        (session) =>
-          (statusFilter === "" || session.status === statusFilter) &&
-          sessionMatches(session, search),
+        (session) => matchesSessionFilter(session, statusFilter) && sessionMatches(session, search),
       )
       .map((session) => session.id),
   );
+  const activePaths = new Set<string>();
   for (const id of directMatches) {
     let nodeId: string | null = id;
     const visited = new Set<string>();
@@ -506,7 +806,23 @@ function InstanceTree({
       if (!node) break;
       visited.add(nodeId);
       visible.add(nodeId);
+      if (
+        statusFilter === "running" ||
+        matchesSessionFilter(node, "running") ||
+        node.status === "retry"
+      )
+        activePaths.add(nodeId);
       nodeId = parents.get(nodeId) ?? null;
+    }
+  }
+  if (statusFilter === "running" && !search) {
+    const pending = [...directMatches];
+    const included = new Set<string>();
+    for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+      if (included.has(id)) continue;
+      included.add(id);
+      visible.add(id);
+      for (const child of childSessions.get(id) ?? []) pending.push(child.id);
     }
   }
   const order = (items: readonly LiveSession[]) =>
@@ -515,17 +831,20 @@ function InstanceTree({
       return (b.updatedAt ?? -Infinity) - (a.updatedAt ?? -Infinity);
     });
   const groupedProjects = new Map<string, LiveSession[]>();
+  const worktreesByProject = new Map<string, Map<string, LiveSession[]>>();
   for (const session of sessions) {
-    const groupId =
-      session.projectId === null
-        ? `directory:${session.directory}`
-        : `project:${session.projectId}`;
+    const groupId = sessionProjectGroupId(session);
     appendGroup(groupedProjects, groupId, session);
+    let worktrees = worktreesByProject.get(groupId);
+    if (!worktrees) {
+      worktrees = new Map();
+      worktreesByProject.set(groupId, worktrees);
+    }
+    appendGroup(worktrees, session.worktree ?? "", session);
   }
   const rootsByProject = new Map<string, Map<string, LiveSession[]>>();
   for (const root of childSessions.get(null) ?? []) {
-    const projectKey =
-      root.projectId === null ? `directory:${root.directory}` : `project:${root.projectId}`;
+    const projectKey = sessionProjectGroupId(root);
     let worktrees = rootsByProject.get(projectKey);
     if (!worktrees) {
       worktrees = new Map();
@@ -539,14 +858,55 @@ function InstanceTree({
     >[0],
   );
   const lastUpdated = timeLabel(data.instance.updatedAt, locale, t("unknownValue"));
-
+  const instanceActivity = sumBranchActivity(childSessions.get(null) ?? [], activityBySession);
+  const instanceKey = JSON.stringify(["instance", data.instance.id]);
+  const searchActive = search.length > 0;
+  const instanceVisible = searchActive && sessions.some(({ id }) => visible.has(id));
+  const instanceOpen = disclosureIsOpen(
+    disclosurePreferences,
+    instanceKey,
+    sessions.length > 0,
+    instanceVisible,
+  );
+  const chooseRecentPath =
+    !searchActive &&
+    (overviewFilter === "idle" ||
+      (overviewFilter === "total" &&
+        instanceActivity.running === 0 &&
+        instanceActivity.retry === 0));
+  const recentStatusFilter = statusFilter;
+  let recentPath: RecentPath | undefined;
+  for (const [projectKey, worktrees] of worktreesByProject) {
+    for (const [worktree, worktreeSessions] of worktrees) {
+      if (!rootsByProject.get(projectKey)?.get(worktree)?.length) continue;
+      const recentSessions = worktreeSessions.filter((session) =>
+        matchesSessionFilter(session, recentStatusFilter),
+      );
+      if (!recentSessions.length) continue;
+      const candidate: RecentPath = {
+        projectKey,
+        worktree,
+        updatedAt: latestUpdatedAt(recentSessions),
+        stableKey: JSON.stringify([projectKey, worktree]),
+      };
+      if (chooseRecentPath && isMoreRecent(candidate, recentPath)) recentPath = candidate;
+    }
+  }
   return (
-    <details className="instance-tree" open>
-      <summary className="instance-summary">
+    <details className="instance-tree" open={instanceOpen}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: summary is the native keyboard/mouse trigger; controlled open state prevents a duplicate toggle. */}
+      <summary
+        className="instance-summary"
+        onClick={(event) =>
+          recordDisclosureClick(event, instanceKey, onDisclosureChange, instanceVisible)
+        }
+      >
+        <DisclosureChevron open={instanceOpen} />
         <span className={`connection-dot ${data.instance.state}`} />
         <span className="instance-name">{data.instance.label || data.instance.id}</span>
         <span className={`live-badge instance-state ${data.instance.state}`}>{instanceStatus}</span>
         <small>{t("lastUpdated", { time: lastUpdated })}</small>
+        <ActivityCounts counts={instanceActivity} />
         <span className="instance-total">{sessions.length}</span>
       </summary>
       <div className="instance-contents">
@@ -554,59 +914,211 @@ function InstanceTree({
           const visibleProject = projectSessions.some(({ id }) => visible.has(id));
           if (!visibleProject) return null;
           const projectId = projectSessions[0]?.projectId ?? null;
-          const projectName = projectId ?? projectSessions[0]?.directory ?? t("unknownValue");
-          const worktrees = new Map<string, LiveSession[]>();
-          for (const session of projectSessions) {
-            const worktree = session.worktree ?? "";
-            appendGroup(worktrees, worktree, session);
-          }
+          const projectRoots = [...(rootsByProject.get(groupId)?.values() ?? [])].flat();
+          const representativeRoot =
+            mostRecentSession(projectRoots.filter((session) => session.worktree)) ??
+            mostRecentSession(projectRoots);
+          const stableWorktreePath = [
+            ...new Set(
+              projectSessions
+                .map(({ worktree }) => worktree)
+                .filter((worktree): worktree is string => worktree !== null && worktree !== ""),
+            ),
+          ].sort((a, b) => a.localeCompare(b))[0];
+          const projectDirectory =
+            representativeRoot?.directory ?? projectSessions[0]?.directory ?? "";
+          const projectNamePath =
+            representativeRoot?.worktree ?? stableWorktreePath ?? projectDirectory;
+          const projectName =
+            projectId === null
+              ? (pathBasename(projectNamePath) ?? t("pathUnavailable"))
+              : projectDisplayName(
+                  projectId,
+                  projectNamePath,
+                  t("unnamedProject"),
+                  t("globalProject"),
+                );
+          const projectTooltip = [
+            projectNamePath || t("pathUnavailable"),
+            projectDirectory && projectDirectory !== projectNamePath ? projectDirectory : null,
+            projectId === null ? null : `${t("projectId")}: ${projectId}`,
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          const projectActivity = sumBranchActivity(projectRoots, activityBySession);
+          const projectKey = JSON.stringify(["project", data.instance.id, groupId]);
+          const projectVisible = searchActive && projectSessions.some(({ id }) => visible.has(id));
+          const projectOpen = disclosureIsOpen(
+            disclosurePreferences,
+            projectKey,
+            (overviewFilter !== "idle" &&
+              (projectActivity.running > 0 || projectActivity.retry > 0)) ||
+              recentPath?.projectKey === groupId,
+            projectVisible,
+          );
+          const worktrees = worktreesByProject.get(groupId) ?? new Map<string, LiveSession[]>();
+          const projectRootGroups = rootsByProject.get(groupId) ?? new Map<string, LiveSession[]>();
+          const projectRecentWorktree = mostRecentWorktree(projectRootGroups, recentStatusFilter);
+          const projectPageKey = JSON.stringify(["project-sessions", data.instance.id, groupId]);
+          const projectPage = pageBranchRows(
+            order(projectRootGroups.get("") ?? []),
+            visible,
+            activePaths,
+            projectPageKey,
+            pageCounts,
+            searchActive,
+          );
+          const handleProjectDisclosureClick = (event: ReactMouseEvent<HTMLElement>) => {
+            const details = event.currentTarget.closest("details");
+            const opening = details instanceof HTMLDetailsElement && !details.open;
+            recordDisclosureClick(event, projectKey, onDisclosureChange, projectVisible);
+            const recentWorktree = projectRecentWorktree;
+            const recentWorktreeKey = JSON.stringify([
+              "worktree",
+              data.instance.id,
+              groupId,
+              recentWorktree,
+            ]);
+            if (
+              opening &&
+              !projectVisible &&
+              recentWorktree !== undefined &&
+              disclosurePreferences[recentWorktreeKey] === undefined
+            )
+              onDisclosureChange(recentWorktreeKey, true);
+          };
           return (
-            <details className="project-tree" key={groupId} open>
-              <summary>
-                {projectId !== null
-                  ? t("projectLabel", { name: projectName })
-                  : t("directoryLabel", { name: projectName })}
+            <details className="project-tree" key={groupId} open={projectOpen}>
+              {/* biome-ignore lint/a11y/noStaticElementInteractions: summary is the native keyboard/mouse trigger; controlled open state prevents a duplicate toggle. */}
+              <summary title={projectTooltip} onClick={handleProjectDisclosureClick}>
+                <DisclosureChevron open={projectOpen} />
+                {projectId === null
+                  ? t("directoryLabel", { name: projectName })
+                  : projectId.toLowerCase() === "global"
+                    ? projectName
+                    : t("projectLabel", { name: projectName })}
+                <ActivityCounts counts={projectActivity} />
                 <span>{projectSessions.filter(({ id }) => visible.has(id)).length}</span>
               </summary>
               {worktrees.size === 1 && worktrees.has("") ? (
                 <div className="session-tree">
-                  {order(rootsByProject.get(groupId)?.get("") ?? []).map((session) => (
+                  {projectPage.sessions.map((session) => (
                     <SessionNode
                       key={session.id}
                       session={session}
                       childSessions={childSessions}
+                      activityBySession={activityBySession}
+                      activePaths={activePaths}
                       visible={visible}
                       selected={selected}
                       copies={copies}
                       onSelect={onSelect}
                       instanceId={data.instance.id}
                       depth={0}
+                      disclosurePreferences={disclosurePreferences}
+                      onDisclosureChange={onDisclosureChange}
+                      searchActive={searchActive}
+                      overviewFilter={overviewFilter}
+                      pageCounts={pageCounts}
+                      onLoadMore={onLoadMore}
                     />
                   ))}
+                  <LoadMoreBranch
+                    remaining={projectPage.remaining}
+                    onLoadMore={() => onLoadMore(projectPageKey)}
+                  />
                 </div>
               ) : (
                 [...worktrees.entries()].map(([worktree, worktreeSessions]) => {
-                  const roots = order(rootsByProject.get(groupId)?.get(worktree) ?? []);
+                  const worktreeVisibleRows = worktreeSessions.some(({ id }) => visible.has(id));
+                  if (!worktreeVisibleRows) return null;
+                  const worktreeRoots = projectRootGroups.get(worktree) ?? [];
+                  const roots = order(worktreeRoots);
+                  const worktreeActivity = sumBranchActivity(worktreeRoots, activityBySession);
+                  const worktreeKey = JSON.stringify([
+                    "worktree",
+                    data.instance.id,
+                    groupId,
+                    worktree,
+                  ]);
+                  const worktreeVisible = searchActive && worktreeVisibleRows;
+                  const recentWorktreeForOpenProject =
+                    projectOpen && projectRecentWorktree === worktree;
+                  const worktreeOpen = disclosureIsOpen(
+                    disclosurePreferences,
+                    worktreeKey,
+                    (overviewFilter !== "idle" &&
+                      (worktreeActivity.running > 0 || worktreeActivity.retry > 0)) ||
+                      (recentPath?.projectKey === groupId && recentPath.worktree === worktree) ||
+                      recentWorktreeForOpenProject,
+                    worktreeVisible,
+                  );
+                  const pageKey = JSON.stringify([
+                    "worktree-sessions",
+                    data.instance.id,
+                    groupId,
+                    worktree,
+                  ]);
+                  const page = pageBranchRows(
+                    roots,
+                    visible,
+                    activePaths,
+                    pageKey,
+                    pageCounts,
+                    searchActive,
+                  );
+                  const worktreeDisplayName = pathBasename(worktree) ?? worktree;
                   return (
-                    <details className="worktree-tree" key={worktree || "default"} open>
-                      <summary>
-                        {worktree ? t("worktreeLabel", { name: worktree }) : t("noWorktree")}
+                    <details
+                      className="worktree-tree"
+                      key={worktree || "default"}
+                      open={worktreeOpen}
+                    >
+                      {/* biome-ignore lint/a11y/noStaticElementInteractions: summary is the native keyboard/mouse trigger; controlled open state prevents a duplicate toggle. */}
+                      <summary
+                        title={worktree || undefined}
+                        onClick={(event) =>
+                          recordDisclosureClick(
+                            event,
+                            worktreeKey,
+                            onDisclosureChange,
+                            worktreeVisible,
+                          )
+                        }
+                      >
+                        <DisclosureChevron open={worktreeOpen} />
+                        {worktree
+                          ? t("worktreeLabel", { name: worktreeDisplayName })
+                          : t("noWorktree")}
+                        <ActivityCounts counts={worktreeActivity} />
                         <span>{worktreeSessions.filter(({ id }) => visible.has(id)).length}</span>
                       </summary>
                       <div className="session-tree">
-                        {roots.map((session) => (
+                        {page.sessions.map((session) => (
                           <SessionNode
                             key={session.id}
                             session={session}
                             childSessions={childSessions}
+                            activityBySession={activityBySession}
+                            activePaths={activePaths}
                             visible={visible}
                             selected={selected}
                             copies={copies}
                             onSelect={onSelect}
                             instanceId={data.instance.id}
                             depth={0}
+                            disclosurePreferences={disclosurePreferences}
+                            onDisclosureChange={onDisclosureChange}
+                            searchActive={searchActive}
+                            overviewFilter={overviewFilter}
+                            pageCounts={pageCounts}
+                            onLoadMore={onLoadMore}
                           />
                         ))}
+                        <LoadMoreBranch
+                          remaining={page.remaining}
+                          onLoadMore={() => onLoadMore(pageKey)}
+                        />
                       </div>
                     </details>
                   );
@@ -623,25 +1135,41 @@ function InstanceTree({
 function SessionNode({
   session,
   childSessions,
+  activityBySession,
+  activePaths,
   visible,
   selected,
   copies,
   onSelect,
   instanceId,
   depth,
+  disclosurePreferences,
+  onDisclosureChange,
+  pageCounts,
+  onLoadMore,
+  searchActive,
+  overviewFilter,
 }: {
   readonly session: LiveSession;
   readonly childSessions: ReadonlyMap<string | null, LiveSession[]>;
+  readonly activityBySession: ReadonlyMap<string, BranchActivity>;
+  readonly activePaths: ReadonlySet<string>;
   readonly visible: ReadonlySet<string>;
   readonly selected: string | null;
   readonly copies: ReadonlyMap<string, Set<string>>;
   readonly onSelect: (instanceId: string, session: LiveSession) => void;
   readonly instanceId: string;
   readonly depth: number;
+  readonly disclosurePreferences: DisclosurePreferences;
+  readonly onDisclosureChange: (key: string, open: boolean) => void;
+  readonly pageCounts: TreePageCounts;
+  readonly onLoadMore: (key: string) => void;
+  readonly searchActive: boolean;
+  readonly overviewFilter: OverviewFilter;
 }) {
   const { t } = useLocale();
   if (!visible.has(session.id)) return null;
-  const descendants = (childSessions.get(session.id) ?? []).filter(({ id }) => visible.has(id));
+  const visibleChildren = (childSessions.get(session.id) ?? []).filter(({ id }) => visible.has(id));
   const statusKey =
     `status${session.status.slice(0, 1).toUpperCase()}${session.status.slice(1)}` as Parameters<
       typeof t
@@ -652,9 +1180,36 @@ function SessionNode({
       >[0])
     : null;
   const overlap = Math.max(0, (copies.get(session.id)?.size ?? 0) - 1);
+  const childSessionsForBranch = childSessions.get(session.id) ?? [];
+  const childActivity = sumBranchActivity(childSessionsForBranch, activityBySession);
+  const childKey = JSON.stringify(["children", instanceId, session.id]);
+  const childPage = pageBranchRows(
+    visibleChildren,
+    visible,
+    activePaths,
+    childKey,
+    pageCounts,
+    searchActive,
+  );
+  const childOpen = disclosureIsOpen(
+    disclosurePreferences,
+    childKey,
+    overviewFilter === "running" ||
+      (overviewFilter !== "idle" && (childActivity.running > 0 || childActivity.retry > 0)),
+    searchActive && visibleChildren.length > 0,
+  );
+  const rowActivityClass =
+    session.status === "busy" || session.status === "running"
+      ? "active"
+      : session.status === "retry"
+        ? "retry"
+        : "";
+  const hasRunningShell = session.shells?.some((shell) => shell.status === "running") ?? false;
   return (
     <div className="session-node" style={{ "--tree-depth": depth } as CSSProperties}>
-      <div className={`live-session-row ${selected === session.id ? "selected" : ""}`}>
+      <div
+        className={`live-session-row ${rowActivityClass} ${selected === session.id ? "selected" : ""}`}
+      >
         <button
           type="button"
           className="live-session-select"
@@ -664,6 +1219,9 @@ function SessionNode({
         >
           <span className={`live-badge status-${session.status}`}>{t(statusKey)}</span>
           <span className="session-title">{session.title || t("untitled")}</span>
+          {hasRunningShell && (
+            <span className="live-badge shell-running-badge">{t("shellRunning")}</span>
+          )}
           {session.delegated && (
             <span className="live-badge delegated-badge">{t("delegated")}</span>
           )}
@@ -688,25 +1246,50 @@ function SessionNode({
             )}
         </button>
       </div>
-      {descendants.length > 0 && (
-        <details className="child-tree" open>
-          <summary>
-            {t("showChildren")} <span>{descendants.length}</span>
+      {visibleChildren.length > 0 && (
+        <details className="child-tree" open={childOpen}>
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: summary is the native keyboard/mouse trigger; controlled open state prevents a duplicate toggle. */}
+          <summary
+            onClick={(event) =>
+              recordDisclosureClick(
+                event,
+                childKey,
+                onDisclosureChange,
+                searchActive && visibleChildren.length > 0,
+              )
+            }
+          >
+            <DisclosureChevron open={childOpen} />
+            {t("showChildren")}
+            <ActivityCounts counts={childActivity} />
+            <span>{visibleChildren.length}</span>
           </summary>
           <div>
-            {descendants.map((child) => (
+            {childPage.sessions.map((child) => (
               <SessionNode
                 key={child.id}
                 session={child}
                 childSessions={childSessions}
+                activityBySession={activityBySession}
+                activePaths={activePaths}
                 visible={visible}
                 selected={selected}
                 copies={copies}
                 onSelect={onSelect}
                 instanceId={instanceId}
                 depth={depth + 1}
+                disclosurePreferences={disclosurePreferences}
+                onDisclosureChange={onDisclosureChange}
+                pageCounts={pageCounts}
+                onLoadMore={onLoadMore}
+                searchActive={searchActive}
+                overviewFilter={overviewFilter}
               />
             ))}
+            <LoadMoreBranch
+              remaining={childPage.remaining}
+              onLoadMore={() => onLoadMore(childKey)}
+            />
           </div>
         </details>
       )}
@@ -717,11 +1300,13 @@ function SessionNode({
 function LiveDetails({
   selected,
   instance,
+  shells,
   actions,
   locale,
 }: {
   readonly selected: SelectedLiveSession;
   readonly instance: MonitorUpdate["instance"] | undefined;
+  readonly shells: readonly ShellSnapshot[];
   readonly actions: LiveActions;
   readonly locale: string;
 }) {
@@ -760,8 +1345,21 @@ function LiveDetails({
         <dd>{t(statusKey)}</dd>
         <dt>{t("lastActivity")}</dt>
         <dd>{timeLabel(session.updatedAt, locale, t("unknownValue"))}</dd>
-        <dt>{t("projectName")}</dt>
-        <dd>{session.projectId ?? session.directory}</dd>
+        {session.projectId !== null && (
+          <>
+            <dt>{t("projectName")}</dt>
+            <dd title={session.worktree ?? session.directory}>
+              {projectDisplayName(
+                session.projectId,
+                session.worktree ?? session.directory,
+                t("unnamedProject"),
+                t("globalProject"),
+              )}
+            </dd>
+            <dt>{t("projectId")}</dt>
+            <dd className="mono">{session.projectId}</dd>
+          </>
+        )}
         {session.worktree && (
           <>
             <dt>{t("worktreeTitle")}</dt>
@@ -790,6 +1388,34 @@ function LiveDetails({
             </>
           )}
       </dl>
+      {shells.length > 0 && (
+        <section className="live-shells" aria-label={t("shellCommands")}>
+          <h3>{t("shellCommands")}</h3>
+          <ul>
+            {shells.map((shell) => {
+              const shellStatusKey =
+                `shellStatus${shell.status.slice(0, 1).toUpperCase()}${shell.status.slice(1)}` as Parameters<
+                  typeof t
+                >[0];
+              return (
+                <li key={shell.id}>
+                  <code className="shell-command">{shell.command}</code>
+                  <span className="shell-state">
+                    <span className={`live-badge shell-status status-${shell.status}`}>
+                      {t(shellStatusKey)}
+                    </span>
+                    {shell.status === "exited" && shell.exitCode !== null && (
+                      <span className="shell-exit-code">
+                        {t("shellExitCode", { code: shell.exitCode })}
+                      </span>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       <div className="live-detail-actions">
         <button
           type="button"

@@ -9,6 +9,8 @@ use std::{
 };
 
 const MAX_FRAME: usize = 1024 * 1024;
+const MAX_SHELLS_PER_SESSION: usize = 12;
+const MAX_SHELL_COMMAND_CHARS: usize = 320;
 
 pub(crate) fn validated_url(value: &str) -> Option<Url> {
     let url = Url::parse(value).ok()?;
@@ -46,6 +48,49 @@ pub(crate) enum State {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+struct ShellCommand {
+    id: String,
+    command: String,
+    status: &'static str,
+    exit_code: Option<i64>,
+}
+
+impl ShellCommand {
+    fn from_info(info: &Value) -> Option<Self> {
+        let id = info["id"].as_str()?;
+        if !id.starts_with("sh_") || id.len() > 200 {
+            return None;
+        }
+        let mut chars = info["command"].as_str()?.trim().chars();
+        let mut command: String = chars
+            .by_ref()
+            .take(MAX_SHELL_COMMAND_CHARS)
+            .map(|ch| if ch.is_control() { ' ' } else { ch })
+            .collect();
+        if chars.next().is_some() {
+            command.push('…');
+        }
+        Some(Self {
+            id: id.into(),
+            command,
+            status: shell_status(&info["status"]),
+            exit_code: info["exit"].as_i64(),
+        })
+    }
+}
+
+fn shell_status(value: &Value) -> &'static str {
+    match value.as_str() {
+        Some("running") => "running",
+        Some("exited") => "exited",
+        Some("timeout") => "timeout",
+        Some("killed") => "killed",
+        _ => "unknown",
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Session {
     pub id: String,
     pub parent_id: Option<String>,
@@ -63,6 +108,8 @@ pub(crate) struct Session {
     activity: Option<&'static str>,
     pub delegated: bool,
     pub can_open: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    shells: Vec<ShellCommand>,
     #[serde(skip)]
     tool_id: Option<String>,
 }
@@ -102,6 +149,7 @@ impl Session {
             activity: None,
             delegated: false,
             can_open: false,
+            shells: Vec::new(),
             tool_id: None,
         }
     }
@@ -109,6 +157,27 @@ impl Session {
     fn clear_tool(&mut self) {
         self.tool = None;
         self.tool_id = None;
+    }
+
+    fn invalidate_running_shells(&mut self) {
+        for shell in &mut self.shells {
+            if shell.status == "running" {
+                shell.status = "unknown";
+            }
+        }
+    }
+
+    fn record_shell(&mut self, shell: ShellCommand) {
+        self.shells.retain(|entry| entry.id != shell.id);
+        self.shells.insert(0, shell);
+        if self.shells.len() > MAX_SHELLS_PER_SESSION {
+            let oldest = self
+                .shells
+                .iter()
+                .rposition(|entry| entry.status != "running")
+                .unwrap_or(self.shells.len() - 1);
+            self.shells.remove(oldest);
+        }
     }
 }
 
@@ -120,6 +189,7 @@ pub(crate) struct InstanceData {
 
 impl InstanceData {
     pub fn replace(&mut self, list: Vec<Value>, active: &Value) {
+        let mut previous = std::mem::take(&mut self.sessions);
         self.sessions = list
             .into_iter()
             .filter_map(|row| {
@@ -129,6 +199,12 @@ impl InstanceData {
             })
             .collect();
         self.reconcile_active(active);
+        for (id, session) in &mut self.sessions {
+            if let Some(previous) = previous.remove(id) {
+                session.shells = previous.shells;
+                session.invalidate_running_shells();
+            }
+        }
     }
 
     pub fn reconcile_active(&mut self, active: &Value) -> bool {
@@ -163,12 +239,54 @@ impl InstanceData {
         changed
     }
 
-    pub fn apply(&mut self, event: &Value) -> bool {
-        let data = &event["data"];
-        let Some(id) = safe_id(&data["sessionID"]) else {
+    pub fn observe_linked_shell(&mut self, info: &Value) -> bool {
+        let (Some(id), Some(shell)) = (
+            safe_id(&info["metadata"]["sessionID"]),
+            ShellCommand::from_info(info),
+        ) else {
             return false;
         };
+        let row = self
+            .sessions
+            .entry(id.clone())
+            .or_insert_with(|| Session::new(id, &Value::Null));
+        row.updated_at = row.updated_at.max(info["time"]["started"].as_u64());
+        row.record_shell(shell);
+        true
+    }
+
+    fn finish_linked_shell(&mut self, info: &Value, removed: bool) -> bool {
+        let Some(id) = info["id"].as_str() else {
+            return false;
+        };
+        for session in self.sessions.values_mut() {
+            if let Some(index) = session.shells.iter().position(|shell| shell.id == id) {
+                if removed {
+                    session.shells.remove(index);
+                } else {
+                    let shell = &mut session.shells[index];
+                    shell.status = shell_status(&info["status"]);
+                    shell.exit_code = info["exit"].as_i64();
+                }
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn apply(&mut self, event: &Value) -> bool {
+        let data = &event["data"];
         let Some(kind) = event["type"].as_str() else {
+            return false;
+        };
+        match kind {
+            "shell.created" => return self.observe_linked_shell(&data["info"]),
+            "shell.exited" | "shell.deleted" => {
+                return self.finish_linked_shell(data, kind == "shell.deleted");
+            }
+            _ => (),
+        }
+        let Some(id) = safe_id(&data["sessionID"]) else {
             return false;
         };
         if kind == "session.deleted" {
@@ -183,6 +301,7 @@ impl InstanceData {
                 let mut created = Session::new(id, data);
                 created.status = existing.status;
                 created.outcome = existing.outcome.take();
+                created.shells = std::mem::take(&mut existing.shells);
                 *existing = created;
             }
             if existing.status == "unknown" {
@@ -194,7 +313,16 @@ impl InstanceData {
                 .or_else(|| Some(now()));
             return true;
         }
-        let allow_placeholder = matches!(kind, "session.status" | "session.execution.started");
+        let shell = if matches!(kind, "session.shell.started" | "session.shell.ended") {
+            let Some(shell) = ShellCommand::from_info(&data["shell"]) else {
+                return false;
+            };
+            Some(shell)
+        } else {
+            None
+        };
+        let allow_placeholder =
+            shell.is_some() || matches!(kind, "session.status" | "session.execution.started");
         if !self.sessions.contains_key(&id) && allow_placeholder {
             self.sessions
                 .insert(id.clone(), Session::new(id.clone(), &Value::Null));
@@ -266,6 +394,10 @@ impl InstanceData {
                 session.clear_tool();
                 session.activity = Some("toolEnded");
             }
+            "session.shell.started" | "session.shell.ended" => {
+                let Some(shell) = shell else { return false };
+                session.record_shell(shell);
+            }
             _ => return false,
         }
         session.updated_at = Some(
@@ -304,6 +436,11 @@ impl InstanceData {
                 if state != State::Online {
                     row.status = "unknown";
                     row.clear_tool();
+                    row.invalidate_running_shells();
+                } else if matches!(row.status, "idle" | "unknown")
+                    && row.shells.iter().any(|shell| shell.status == "running")
+                {
+                    row.status = "running";
                 }
                 row
             })

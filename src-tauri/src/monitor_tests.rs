@@ -84,3 +84,67 @@ fn consistency_snapshot_preserves_a_known_retry_while_active_then_expires_it() {
     assert_eq!(instance.sessions["ses_retry"].status, "idle");
     assert_eq!(instance.sessions["ses_retry"].outcome, None);
 }
+
+#[test]
+fn linked_shell_events_track_one_command_without_including_output() {
+    let mut data = InstanceData::default();
+    data.replace(vec![json!({"id":"ses_other"})], &json!({}));
+    assert!(data.apply(&json!({"type":"session.shell.started","data":{
+        "sessionID":"ses_shell","shell":{"id":"sh_example","command":"echo synthetic","status":"running"}
+    }})));
+    let row = || json!(data.view(State::Online, false));
+    assert_eq!(
+        row()[1]["shells"][0],
+        json!({
+            "id":"sh_example","command":"echo synthetic","status":"running","exitCode":null
+        })
+    );
+    assert!(row()[0]["shells"].is_null());
+    let offline = json!(data.view(State::Disconnected, false));
+    assert_eq!(offline[1]["shells"][0]["status"], "unknown");
+    data.replace(vec![json!({"id":"ses_shell"})], &json!({}));
+    assert_eq!(
+        json!(data.view(State::Online, false))[0]["shells"][0]["status"],
+        "unknown"
+    );
+    assert!(data.apply(&json!({"type":"session.shell.ended","data":{
+        "sessionID":"ses_shell","shell":{"id":"sh_example","command":"echo synthetic","status":"exited","exit":7},
+        "output":{"output":"private fixture output"}
+    }})));
+    let result = json!(data.view(State::Online, false));
+    assert_eq!(
+        result[0]["shells"],
+        json!([
+            {"id":"sh_example","command":"echo synthetic","status":"exited","exitCode":7}
+        ])
+    );
+    assert!(!result.to_string().contains("private fixture output"));
+}
+
+#[test]
+fn background_shell_marks_only_its_linked_session_as_running_until_exit() {
+    let mut data = InstanceData::default();
+    data.replace(
+        vec![json!({"id":"ses_linked"}), json!({"id":"ses_other"})],
+        &json!({}),
+    );
+    assert!(!data.apply(&json!({"type":"shell.created","data":{"info":{
+        "id":"sh_unlinked","command":"echo synthetic","status":"running","metadata":{}
+    }}})));
+    assert!(data.apply(&json!({"type":"shell.created","data":{"info":{
+        "id":"sh_linked","command":"echo synthetic","status":"running","metadata":{"sessionID":"ses_linked"}
+    }}})));
+    let online = json!(data.view(State::Online, false));
+    assert_eq!(online[0]["status"], "running");
+    assert_eq!(online[1]["status"], "idle");
+    assert_eq!(
+        json!(data.view(State::Disconnected, false))[0]["status"],
+        "unknown"
+    );
+    assert!(data.apply(
+        &json!({"type":"shell.exited","data":{"id":"sh_linked","status":"exited","exit":0}})
+    ));
+    let ended = json!(data.view(State::Online, false));
+    assert_eq!(ended[0]["status"], "idle");
+    assert_eq!(ended[0]["shells"][0]["exitCode"], 0);
+}

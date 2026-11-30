@@ -32,13 +32,31 @@ it("uses the monitor IPC channel contract and ignores malformed updates", async 
   if (!channel) throw new Error("Monitor channel was not created");
   channel.onmessage?.({ invalid: true });
   expect(onUpdate).not.toHaveBeenCalled();
+  const session = {
+    id: "ses_shells",
+    parentId: null,
+    title: "Shells",
+    directory: "Q:/shells",
+    projectId: "shells",
+    worktree: null,
+    agent: null,
+    model: null,
+    provider: null,
+    status: "idle",
+    outcome: null,
+    updatedAt: 1,
+    tool: null,
+    activity: null,
+    delegated: false,
+    canOpen: false,
+  };
   channel.onmessage?.({
     instance: { id: "local", label: "Loopback", state: "online", updatedAt: 1 },
-    sessions: [],
+    sessions: [session],
   });
   expect(onUpdate).toHaveBeenCalledWith({
     instance: { id: "local", label: "Loopback", state: "online", updatedAt: 1 },
-    sessions: [],
+    sessions: [{ ...session, shells: [] }],
   });
 });
 

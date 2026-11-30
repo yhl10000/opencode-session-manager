@@ -64,6 +64,13 @@ fn respond(mut socket: TcpStream, reconnect: bool, streams: &AtomicUsize) -> std
                 "event: session.status\ndata: {{\"type\":\"session.status\",\"data\":{{\"sessionID\":\"ses_common\",\"status\":{{\"type\":\"retry\",\"message\":\"private fixture\"}}}}}}\n\n"
             )?;
             thread::sleep(Duration::from_millis(650));
+        } else if !reconnect && first {
+            thread::sleep(Duration::from_millis(650));
+            write!(
+                socket,
+                "event: shell.exited\ndata: {{\"type\":\"shell.exited\",\"data\":{{\"id\":\"sh_fixture\",\"status\":\"exited\",\"exit\":0}}}}\n\n"
+            )?;
+            thread::sleep(Duration::from_secs(6));
         } else {
             thread::sleep(Duration::from_secs(6));
         }
@@ -78,6 +85,8 @@ fn respond(mut socket: TcpStream, reconnect: bool, streams: &AtomicUsize) -> std
           {"id":"ses_common","title":tags,"location":{"directory":"C:\\work"}}],"cursor":{"next":null}})
     } else if path == "/api/session/active" {
         json!({"data":if active { json!({"ses_common":{"type":"running"}}) } else { json!({}) }})
+    } else if path == "/api/shell?location%5Bdirectory%5D=C%3A%5Cwork" {
+        json!({"data":if reconnect {json!([])} else {json!([{"id":"sh_fixture","command":"echo synthetic","status":"running","metadata":{"sessionID":"ses_common"}}])}})
     } else {
         return write!(socket, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
     }.to_string();
@@ -120,7 +129,8 @@ async fn two_endpoints_keep_independent_status_and_recover_with_a_fresh_snapshot
         let mut saw_retry = false;
         let mut saw_stale = false;
         let mut saw_recovered = false;
-        let mut saw_other = false;
+        let mut saw_other_running_shell = false;
+        let mut saw_other_exited_shell = false;
         while let Some(value) = receive.recv().await {
             if let Some(rows) = value["sessions"].as_array().filter(|rows| !rows.is_empty()) {
                 assert_eq!(rows.len(), 1);
@@ -137,15 +147,24 @@ async fn two_endpoints_keep_independent_status_and_recover_with_a_fresh_snapshot
                     }
                 } else if instance == Some(right.as_str().trim_end_matches('/')) {
                     assert_eq!(rows[0]["title"], "right");
-                    assert_eq!(phase, Some("idle"));
-                    saw_other = true;
+                    match (state, phase) {
+                        (Some("online"), Some("running")) => {
+                            assert_eq!(rows[0]["shells"][0]["id"], "sh_fixture");
+                            saw_other_running_shell = true;
+                        }
+                        (Some("online"), Some("idle")) if saw_other_running_shell => {
+                            assert_eq!(rows[0]["shells"][0]["exitCode"], 0);
+                            saw_other_exited_shell = true;
+                        }
+                        _ => (),
+                    }
                 }
             }
-            if saw_retry && saw_stale && saw_recovered && saw_other {
+            if saw_retry && saw_stale && saw_recovered && saw_other_exited_shell {
                 break;
             }
         }
-        assert!(saw_retry && saw_stale && saw_recovered && saw_other);
+        assert!(saw_retry && saw_stale && saw_recovered && saw_other_exited_shell);
     })
     .await?;
     workers.shutdown().await;
