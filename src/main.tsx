@@ -9,6 +9,7 @@ import "./styles/session-features.css";
 import "./styles/explorer-compact.css";
 import "./styles/detail.css";
 import "./styles/monitor.css";
+import "./styles/overlay.css";
 
 const root = document.getElementById("root");
 if (root)

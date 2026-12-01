@@ -2,6 +2,97 @@ use crate::monitor::{FrameReader, InstanceData, State, validated_url};
 use serde_json::json;
 
 #[test]
+fn floating_preferences_survive_reopening_and_reject_invalid_appearance()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::active_overlay_preferences::{Appearance, OverlayBounds, OverlayPreferences};
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("config").join("active-overlay.json");
+    let preferences = OverlayPreferences::load(Some(path.clone()));
+    assert_eq!(
+        preferences.appearance()?,
+        Appearance {
+            opacity: 84,
+            color: None
+        }
+    );
+    let appearance = Appearance {
+        opacity: 60,
+        color: Some("#224466".into()),
+    };
+    let bounds = OverlayBounds {
+        x: -1450,
+        y: 120,
+        width: 470.0,
+        height: 255.0,
+        manual_size: true,
+    };
+    preferences.set_appearance(appearance.clone())?;
+    preferences.remember(bounds)?;
+    assert!(
+        preferences
+            .set_appearance(Appearance {
+                opacity: 26,
+                color: Some("red".into())
+            })
+            .is_err()
+    );
+    let reopened = OverlayPreferences::load(Some(path));
+    assert_eq!(reopened.appearance()?, appearance);
+    assert_eq!(reopened.bounds()?, Some(bounds));
+    Ok(())
+}
+
+#[test]
+fn floating_snapshot_rolls_up_active_children_without_leaking_shell_commands() {
+    let mut data = InstanceData::default();
+    data.replace(vec![
+        json!({"id":"ses_root","title":"Active project","location":{"directory":"C:\\private\\demo"}}),
+        json!({"id":"ses_sub","parentID":"ses_root"}),
+        json!({"id":"ses_idle","title":"Idle project"}),
+        json!({"id":"ses_orphan","parentID":"ses_missing"}),
+    ], &json!({"ses_orphan":{"type":"running"}}));
+    assert!(data.apply(
+        &json!({"type":"session.shell.started","data":{"sessionID":"ses_sub","shell":{
+            "id":"sh_preview","command":"private fixture command","status":"running"
+        }}})
+    ));
+    let mut cache = crate::active_overlay::OverlayCache::default();
+    cache.reset(Some(7));
+    let online = data.view(State::Online, false);
+    assert!(cache.update(7, "instance-a", State::Online, &online));
+    let snapshot = json!(cache.snapshot());
+    assert_eq!(
+        snapshot["rows"],
+        json!([{
+            "instanceId":"instance-a","sessionId":"ses_root","title":"Active project","worktree":"demo",
+            "status":"running","shellRunning":true,"activeChildren":1
+        }])
+    );
+    assert_eq!(snapshot["onlineInstances"], 1);
+    assert!(!snapshot.to_string().contains("private"));
+    assert!(!cache.update(6, "old", State::Online, &online));
+    assert!(cache.update(7, "instance-a", State::Disconnected, &online));
+    let offline = json!(cache.snapshot());
+    assert_eq!(offline["rows"], json!([]));
+    assert_eq!(offline["unavailableInstances"], 1);
+    assert!(offline["revision"].as_u64() > snapshot["revision"].as_u64());
+}
+
+#[cfg(feature = "desktop")]
+#[test]
+fn floating_resize_distinguishes_automatic_layout_from_user_size() {
+    use crate::active_overlay_preferences::OverlayPreferences;
+    use std::sync::atomic::Ordering;
+    let preferences = OverlayPreferences::load(None);
+    preferences.reset_runtime_size(false);
+    preferences.expect_auto_size(350, 200);
+    preferences.observe_resize(350, 201);
+    assert!(!preferences.manual_resize.load(Ordering::Relaxed));
+    preferences.observe_resize(490, 260);
+    assert!(preferences.manual_resize.load(Ordering::Relaxed));
+}
+
+#[test]
 fn endpoint_validation_does_not_accept_credentials_or_non_loopback_hosts() {
     assert!(validated_url("http://127.0.0.1:4096").is_some());
     assert!(validated_url("http://[::1]:4096/").is_some());

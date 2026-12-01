@@ -257,6 +257,19 @@ export const english = {
   shellStatusKilled: "Killed",
   shellStatusUnknown: "Unknown",
   shellExitCode: "Exit code: {code}",
+  desktopOverlay: "Desktop overlay",
+  closeOverlay: "Close desktop overlay",
+  overlayActiveCount: "{count} active",
+  overlayActiveChildren: "+{count} sub",
+  overlayEmpty: "No active sessions right now.",
+  overlayDisconnected: "Monitor disconnected.",
+  overlayToggleError: "Could not change the desktop overlay window.",
+  overlayAppearanceSettings: "Overlay appearance settings",
+  overlayBackgroundOpacity: "Background opacity",
+  overlayBackgroundColor: "Background color",
+  overlayFollowTheme: "Follow theme",
+  resizeOverlay: "Resize desktop overlay",
+  overlayAppearanceError: "Could not save overlay appearance.",
 } as const;
 
 export type MessageKey = keyof typeof english;

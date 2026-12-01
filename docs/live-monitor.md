@@ -10,11 +10,23 @@ Branches with running or retrying sessions expand by default. When nothing is ru
 
 Click a count card to filter the tree without clearing your search. **Running** keeps the parent paths and child branches of running sessions visible without adding context rows to the running count. **Total sessions** resets the filter; **Active instances** limits the tree to online or connecting services.
 
+**Latest activity** orders the visible instances, projects, worktrees, and sibling session branches by their newest displayed activity without flattening the tree.
+
 点击顶部数字卡可直接筛选，不会清空搜索。「运行中」保留运行会话的上级路径和子会话，方便查看上下文，计数仍只包含正在运行的会话。「会话总数」恢复全量，「活动实例」仅显示在线或正在连接的服务。
+
+## Desktop overlay / 桌面浮窗
+
+Use the **Desktop overlay** switch in the main navigation to show an always-on-top window. It starts off each time the app launches. Only active root sessions appear; active child sessions contribute to their root's status and count, not separate rows. The overlay never receives command text, output, or credential data. Drag it by the header, select a row to go to its session in Live Monitor, or close it with the top-right button. It shares the main app's monitor even while the main window is minimized or showing Sessions. The overlay draws its adjustable translucent background without a separate Acrylic backplate.
+
+主导航栏的「桌面浮窗」开关每次启动默认关闭。开启后只显示活动主会话；子会话的活动汇总到主会话，不单独列行。浮窗与主程序共用监控，切回「会话」页或最小化主窗口仍可使用。拖动标题栏可移动窗口，点会话回到实时监视，不会执行命令。
+
+Use the gear beside the switch to change the background opacity and color, or return to the theme color. Drag the lower-right corner to resize. Appearance, position, and manual size are saved locally; if the saved monitor is unavailable, the window opens in the visible work area.
+
+用开关旁的齿轮调整背景不透明度、颜色，或恢复跟随主题。拖动右下角可调整大小。外观、位置和手动调整的尺寸会保存；原显示器不可用时，窗口会回到当前可见区域。
 
 ## Add a second local instance
 
-For a service you already run, enter its loopback origin (e.g. `http://127.0.0.1:4096`) and its OpenCode server password if required. The monitor accepts up to 16 manually registered endpoints. The endpoint must use HTTP, a literal loopback address and an explicit port, with no path beyond `/`, query, fragment or credentials in the URL. Only the URL is saved. The monitor stops watching when you leave the tab; re-enter any manual password on return. Do not bind the test service to a public interface.
+For a service you already run, enter its loopback origin (e.g. `http://127.0.0.1:4096`) and its OpenCode server password if required. The monitor accepts up to 16 manually registered endpoints. The endpoint must use HTTP, a literal loopback address and an explicit port, with no path beyond `/`, query, fragment or credentials in the URL. Only the URL is saved. Watching stops when both Live Monitor and the desktop overlay are closed; re-enter any manual password next time. Do not bind the test service to a public interface.
 
 To test two independent instances, use two separate temporary home/data/state directories and databases, each with its own `OPENCODE_DB` and `OPENCODE_PASSWORD`. In each sandbox run `opencode serve --hostname 127.0.0.1 --port 0`. Add both printed origins and their passwords to Live Monitor. Stop and restart only one of these test services (use the same port for the restart); that instance should go offline and recover without changing the other. The repository's [V2 smoke script](../scripts/v2-native-smoke.ps1) shows the required Windows sandbox environment. Never stop the shared service just to test reconnection.
 

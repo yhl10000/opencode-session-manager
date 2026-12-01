@@ -1,4 +1,7 @@
 use crate::{
+    active_overlay::OverlaySnapshot,
+    active_overlay_preferences::{Appearance, OverlayPreferences},
+    active_overlay_window,
     discovery::{BackendState, executable},
     dto::{Catalog, DeleteResult, ForkPoints, ForkResult, LaunchMode, SessionDetail},
     launcher,
@@ -6,15 +9,16 @@ use crate::{
     mutation::ExitDecision,
 };
 use std::{process::Command, sync::Arc};
-use tauri::State;
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent, Wry, ipc::Invoke};
 
 #[tauri::command]
 fn monitor_start(
     endpoints: Vec<EndpointInput>,
     on_update: tauri::ipc::Channel<Update>,
     monitor: State<'_, Monitor>,
+    app: AppHandle,
 ) -> std::result::Result<u32, &'static str> {
-    monitor.start(endpoints, on_update)
+    monitor.start(endpoints, on_update, app)
 }
 
 #[tauri::command]
@@ -23,6 +27,86 @@ fn monitor_stop(
     monitor: State<'_, Monitor>,
 ) -> std::result::Result<(), &'static str> {
     monitor.stop(subscription_id)
+}
+
+#[tauri::command]
+async fn set_active_overlay(
+    enabled: bool,
+    app: AppHandle,
+    monitor: State<'_, Monitor>,
+) -> std::result::Result<(), String> {
+    if enabled {
+        let snapshot = monitor.overlay_snapshot()?;
+        active_overlay_window::show(&app, &snapshot).map_err(|error| error.to_string())
+    } else {
+        active_overlay_close(app).await
+    }
+}
+
+#[tauri::command]
+fn active_overlay_snapshot(
+    monitor: State<'_, Monitor>,
+) -> std::result::Result<OverlaySnapshot, &'static str> {
+    monitor.overlay_snapshot()
+}
+
+#[tauri::command]
+async fn active_overlay_close(app: AppHandle) -> std::result::Result<(), String> {
+    active_overlay_window::close(&app).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn active_overlay_appearance(
+    preferences: State<'_, OverlayPreferences>,
+) -> std::result::Result<Appearance, &'static str> {
+    preferences.appearance()
+}
+
+#[tauri::command]
+async fn set_active_overlay_appearance(
+    appearance: Appearance,
+    preferences: State<'_, OverlayPreferences>,
+    app: AppHandle,
+) -> std::result::Result<(), String> {
+    preferences.set_appearance(appearance.clone())?;
+    if app
+        .get_webview_window(active_overlay_window::LABEL)
+        .is_some()
+    {
+        app.emit_to(
+            active_overlay_window::LABEL,
+            "active-overlay:appearance",
+            appearance,
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn active_overlay_begin_resize(preferences: State<'_, OverlayPreferences>) {
+    preferences
+        .manual_resize
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[tauri::command]
+async fn active_overlay_select(
+    instance_id: String,
+    session_id: String,
+    app: AppHandle,
+    monitor: State<'_, Monitor>,
+) -> std::result::Result<(), String> {
+    if !monitor
+        .overlay_snapshot()?
+        .rows
+        .iter()
+        .any(|row| row.instance_id == instance_id && row.session_id == session_id)
+    {
+        return Err("The session is no longer active".into());
+    }
+    active_overlay_window::select(&app, &instance_id, &session_id)
+        .map_err(|error| error.to_string())
 }
 
 async fn blocking<T: Send + 'static>(
@@ -93,14 +177,53 @@ async fn open_directory(
     .await
 }
 
+fn restrict_overlay(
+    dispatch: impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static,
+) -> impl Fn(Invoke<Wry>) -> bool {
+    move |invoke| {
+        if invoke.message.webview_ref().label() == active_overlay_window::LABEL
+            && !matches!(
+                invoke.message.command(),
+                "active_overlay_snapshot"
+                    | "active_overlay_close"
+                    | "active_overlay_select"
+                    | "active_overlay_appearance"
+                    | "active_overlay_begin_resize"
+            )
+        {
+            invoke
+                .resolver
+                .reject("Command unavailable in the activity overlay");
+            return true;
+        }
+        dispatch(invoke)
+    }
+}
+
 pub fn run() -> std::result::Result<(), tauri::Error> {
     let state = Arc::new(BackendState::default());
     let app = tauri::Builder::default()
         .manage(Arc::clone(&state))
         .manage(Monitor::default())
-        .invoke_handler(tauri::generate_handler![
+        .setup(|app| {
+            let path = app
+                .path()
+                .app_config_dir()
+                .ok()
+                .map(|directory| directory.join("active-overlay.json"));
+            app.manage(OverlayPreferences::load(path));
+            Ok(())
+        })
+        .invoke_handler(restrict_overlay(tauri::generate_handler![
             monitor_start,
             monitor_stop,
+            set_active_overlay,
+            active_overlay_snapshot,
+            active_overlay_close,
+            active_overlay_select,
+            active_overlay_appearance,
+            set_active_overlay_appearance,
+            active_overlay_begin_resize,
             get_catalog,
             get_session_detail,
             get_fork_points,
@@ -110,7 +233,26 @@ pub fn run() -> std::result::Result<(), tauri::Error> {
             open_directory,
             delete_sessions,
             rename_session
-        ])
+        ]))
+        .on_window_event(|window, event| match (window.label(), event) {
+            ("main", WindowEvent::CloseRequested { .. }) => {
+                let _ = active_overlay_window::close(window.app_handle());
+            }
+            (active_overlay_window::LABEL, WindowEvent::CloseRequested { .. }) => {
+                active_overlay_window::remember(window);
+            }
+            (active_overlay_window::LABEL, WindowEvent::Resized(size)) => {
+                window
+                    .state::<OverlayPreferences>()
+                    .observe_resize(size.width, size.height);
+            }
+            (active_overlay_window::LABEL, WindowEvent::Destroyed) => {
+                let _ = window
+                    .app_handle()
+                    .emit_to("main", "active-overlay:closed", ());
+            }
+            _ => (),
+        })
         .build(tauri::generate_context!())?;
     app.run(move |handle, event| {
         if let tauri::RunEvent::ExitRequested { api, code, .. } = event {

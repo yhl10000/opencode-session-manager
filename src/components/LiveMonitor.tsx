@@ -314,12 +314,20 @@ function DisclosureChevron({ open }: { readonly open: boolean }) {
   );
 }
 
+export type LiveMonitorSelectionRequest = {
+  readonly instanceId: string;
+  readonly sessionId: string;
+  readonly token: number;
+};
+
 export function LiveMonitor({
   desktop,
   actions,
+  selectionRequest,
 }: {
   readonly desktop: boolean;
   readonly actions: LiveActions;
+  readonly selectionRequest?: LiveMonitorSelectionRequest | null | undefined;
 }) {
   const { t, locale } = useLocale();
   const [endpoints, setEndpoints] = useState(readEndpoints);
@@ -340,6 +348,42 @@ export function LiveMonitor({
   const handle = useRef<{ readonly id: number; readonly sequence: number } | null>(null);
   const passwordsRef = useRef(passwords);
   passwordsRef.current = passwords;
+  const appliedSelectionToken = useRef<number | null>(null);
+  const revealedSelectionToken = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!selectionRequest || appliedSelectionToken.current === selectionRequest.token) return;
+    appliedSelectionToken.current = selectionRequest.token;
+    setSelected({ instanceId: selectionRequest.instanceId, sessionId: selectionRequest.sessionId });
+    setSearch("");
+    setOverviewFilter("total");
+  }, [selectionRequest]);
+
+  useEffect(() => {
+    if (!selectionRequest || revealedSelectionToken.current === selectionRequest.token) return;
+    const targetInstance = instances[selectionRequest.instanceId];
+    const targetSession = targetInstance?.sessions.find(
+      (session) => session.id === selectionRequest.sessionId,
+    );
+    if (!targetInstance || !targetSession) return;
+    revealedSelectionToken.current = selectionRequest.token;
+    const groupId = sessionProjectGroupId(targetSession);
+    const worktree = targetSession.worktree ?? "";
+    const instanceKey = JSON.stringify(["instance", selectionRequest.instanceId]);
+    const projectKey = JSON.stringify(["project", selectionRequest.instanceId, groupId]);
+    const worktreeKey = JSON.stringify([
+      "worktree",
+      selectionRequest.instanceId,
+      groupId,
+      worktree,
+    ]);
+    setDisclosurePreferences((current) => ({
+      ...current,
+      [instanceKey]: true,
+      [projectKey]: true,
+      ...(worktree ? { [worktreeKey]: true } : {}),
+    }));
+  }, [selectionRequest, instances]);
 
   useEffect(() => {
     try {
@@ -446,22 +490,43 @@ export function LiveMonitor({
   const activeInstances = Object.values(instances).filter(({ instance }) =>
     isActiveInstance(instance),
   ).length;
-  const visibleInstances = Object.values(instances).filter(
-    ({ instance }) => overviewFilter !== "activeInstances" || isActiveInstance(instance),
-  );
   const sessionFilter =
     overviewFilter === "running" || overviewFilter === "retry" || overviewFilter === "idle"
       ? overviewFilter
       : null;
+  const searchTerm = search.trim().toLocaleLowerCase();
+  const visibleInstances = Object.values(instances)
+    .filter(({ instance }) => overviewFilter !== "activeInstances" || isActiveInstance(instance))
+    .sort((a, b) => {
+      if (sort === "title") {
+        return (a.instance.label || a.instance.id).localeCompare(
+          b.instance.label || b.instance.id,
+          locale,
+        );
+      }
+      const latestFor = (item: InstanceData) => {
+        const relevant = item.sessions.filter(
+          (session) =>
+            matchesSessionFilter(session, sessionFilter) && sessionMatches(session, searchTerm),
+        );
+        return relevant.length > 0
+          ? latestUpdatedAt(relevant)
+          : (item.instance.updatedAt ?? -Infinity);
+      };
+      const diff = latestFor(b) - latestFor(a);
+      if (diff !== 0) return diff;
+      return (a.instance.label || a.instance.id).localeCompare(
+        b.instance.label || b.instance.id,
+        locale,
+      );
+    });
   const candidateRecords = records.filter(
     ({ instance }) => overviewFilter !== "activeInstances" || isActiveInstance(instance),
   );
   const matchingRecords = candidateRecords.filter(
     ({ session }) =>
-      matchesSessionFilter(session, sessionFilter) &&
-      sessionMatches(session, search.trim().toLocaleLowerCase()),
+      matchesSessionFilter(session, sessionFilter) && sessionMatches(session, searchTerm),
   );
-  const searchTerm = search.trim().toLocaleLowerCase();
   const selectedSession = selected
     ? instances[selected.instanceId]?.sessions.find((session) => session.id === selected.sessionId)
     : undefined;
@@ -825,10 +890,43 @@ function InstanceTree({
       for (const child of childSessions.get(id) ?? []) pending.push(child.id);
     }
   }
+  const latestVisibleBySession = new Map<string, number>();
+  const latestVisited = new Set<string>();
+  const latestTraversal = (childSessions.get(null) ?? []).map((session) => ({
+    session,
+    exit: false,
+  }));
+  while (latestTraversal.length > 0) {
+    const frame = latestTraversal.pop();
+    if (!frame) continue;
+    const { session } = frame;
+    if (frame.exit) {
+      let maxUpdated = visible.has(session.id) ? (session.updatedAt ?? -Infinity) : -Infinity;
+      for (const child of childSessions.get(session.id) ?? []) {
+        maxUpdated = Math.max(maxUpdated, latestVisibleBySession.get(child.id) ?? -Infinity);
+      }
+      latestVisibleBySession.set(session.id, maxUpdated);
+    } else if (!latestVisited.has(session.id)) {
+      latestVisited.add(session.id);
+      latestTraversal.push({ session, exit: true });
+      const descendants = childSessions.get(session.id) ?? [];
+      for (let idx = descendants.length - 1; idx >= 0; idx -= 1) {
+        const child = descendants[idx];
+        if (child && !latestVisited.has(child.id))
+          latestTraversal.push({ session: child, exit: false });
+      }
+    }
+  }
   const order = (items: readonly LiveSession[]) =>
     [...items].sort((a, b) => {
       if (sort === "title") return a.title.localeCompare(b.title, locale);
-      return (b.updatedAt ?? -Infinity) - (a.updatedAt ?? -Infinity);
+      const diff =
+        (latestVisibleBySession.get(b.id) ?? b.updatedAt ?? -Infinity) -
+        (latestVisibleBySession.get(a.id) ?? a.updatedAt ?? -Infinity);
+      if (diff !== 0) return diff;
+      const ownDiff = (b.updatedAt ?? -Infinity) - (a.updatedAt ?? -Infinity);
+      if (ownDiff !== 0) return ownDiff;
+      return a.title.localeCompare(b.title, locale);
     });
   const groupedProjects = new Map<string, LiveSession[]>();
   const worktreesByProject = new Map<string, Map<string, LiveSession[]>>();
@@ -910,223 +1008,289 @@ function InstanceTree({
         <span className="instance-total">{sessions.length}</span>
       </summary>
       <div className="instance-contents">
-        {[...groupedProjects.entries()].map(([groupId, projectSessions]) => {
-          const visibleProject = projectSessions.some(({ id }) => visible.has(id));
-          if (!visibleProject) return null;
-          const projectId = projectSessions[0]?.projectId ?? null;
-          const projectRoots = [...(rootsByProject.get(groupId)?.values() ?? [])].flat();
-          const representativeRoot =
-            mostRecentSession(projectRoots.filter((session) => session.worktree)) ??
-            mostRecentSession(projectRoots);
-          const stableWorktreePath = [
-            ...new Set(
-              projectSessions
-                .map(({ worktree }) => worktree)
-                .filter((worktree): worktree is string => worktree !== null && worktree !== ""),
-            ),
-          ].sort((a, b) => a.localeCompare(b))[0];
-          const projectDirectory =
-            representativeRoot?.directory ?? projectSessions[0]?.directory ?? "";
-          const projectNamePath =
-            representativeRoot?.worktree ?? stableWorktreePath ?? projectDirectory;
-          const projectName =
-            projectId === null
-              ? (pathBasename(projectNamePath) ?? t("pathUnavailable"))
-              : projectDisplayName(
-                  projectId,
-                  projectNamePath,
-                  t("unnamedProject"),
-                  t("globalProject"),
-                );
-          const projectTooltip = [
-            projectNamePath || t("pathUnavailable"),
-            projectDirectory && projectDirectory !== projectNamePath ? projectDirectory : null,
-            projectId === null ? null : `${t("projectId")}: ${projectId}`,
-          ]
-            .filter(Boolean)
-            .join(" · ");
-          const projectActivity = sumBranchActivity(projectRoots, activityBySession);
-          const projectKey = JSON.stringify(["project", data.instance.id, groupId]);
-          const projectVisible = searchActive && projectSessions.some(({ id }) => visible.has(id));
-          const projectOpen = disclosureIsOpen(
-            disclosurePreferences,
-            projectKey,
-            (overviewFilter !== "idle" &&
-              (projectActivity.running > 0 || projectActivity.retry > 0)) ||
-              recentPath?.projectKey === groupId,
-            projectVisible,
-          );
-          const worktrees = worktreesByProject.get(groupId) ?? new Map<string, LiveSession[]>();
-          const projectRootGroups = rootsByProject.get(groupId) ?? new Map<string, LiveSession[]>();
-          const projectRecentWorktree = mostRecentWorktree(projectRootGroups, recentStatusFilter);
-          const projectPageKey = JSON.stringify(["project-sessions", data.instance.id, groupId]);
-          const projectPage = pageBranchRows(
-            order(projectRootGroups.get("") ?? []),
-            visible,
-            activePaths,
-            projectPageKey,
-            pageCounts,
-            searchActive,
-          );
-          const handleProjectDisclosureClick = (event: ReactMouseEvent<HTMLElement>) => {
-            const details = event.currentTarget.closest("details");
-            const opening = details instanceof HTMLDetailsElement && !details.open;
-            recordDisclosureClick(event, projectKey, onDisclosureChange, projectVisible);
-            const recentWorktree = projectRecentWorktree;
-            const recentWorktreeKey = JSON.stringify([
-              "worktree",
-              data.instance.id,
+        {[...groupedProjects.entries()]
+          .map(([groupId, projectSessions]) => {
+            const visibleSessions = projectSessions.filter(({ id }) => visible.has(id));
+            if (visibleSessions.length === 0) return null;
+            const projectId = projectSessions[0]?.projectId ?? null;
+            const projectRoots = [...(rootsByProject.get(groupId)?.values() ?? [])].flat();
+            const representativeRoot =
+              mostRecentSession(projectRoots.filter((session) => session.worktree)) ??
+              mostRecentSession(projectRoots);
+            const stableWorktreePath = [
+              ...new Set(
+                projectSessions
+                  .map(({ worktree }) => worktree)
+                  .filter((worktree): worktree is string => worktree !== null && worktree !== ""),
+              ),
+            ].sort((a, b) => a.localeCompare(b))[0];
+            const projectDirectory =
+              representativeRoot?.directory ?? projectSessions[0]?.directory ?? "";
+            const projectNamePath =
+              representativeRoot?.worktree ?? stableWorktreePath ?? projectDirectory;
+            const projectName =
+              projectId === null
+                ? (pathBasename(projectNamePath) ?? t("pathUnavailable"))
+                : projectDisplayName(
+                    projectId,
+                    projectNamePath,
+                    t("unnamedProject"),
+                    t("globalProject"),
+                  );
+            return {
               groupId,
-              recentWorktree,
-            ]);
-            if (
-              opening &&
-              !projectVisible &&
-              recentWorktree !== undefined &&
-              disclosurePreferences[recentWorktreeKey] === undefined
-            )
-              onDisclosureChange(recentWorktreeKey, true);
-          };
-          return (
-            <details className="project-tree" key={groupId} open={projectOpen}>
-              {/* biome-ignore lint/a11y/noStaticElementInteractions: summary is the native keyboard/mouse trigger; controlled open state prevents a duplicate toggle. */}
-              <summary title={projectTooltip} onClick={handleProjectDisclosureClick}>
-                <DisclosureChevron open={projectOpen} />
-                {projectId === null
-                  ? t("directoryLabel", { name: projectName })
-                  : projectId.toLowerCase() === "global"
-                    ? projectName
-                    : t("projectLabel", { name: projectName })}
-                <ActivityCounts counts={projectActivity} />
-                <span>{projectSessions.filter(({ id }) => visible.has(id)).length}</span>
-              </summary>
-              {worktrees.size === 1 && worktrees.has("") ? (
-                <div className="session-tree">
-                  {projectPage.sessions.map((session) => (
-                    <SessionNode
-                      key={session.id}
-                      session={session}
-                      childSessions={childSessions}
-                      activityBySession={activityBySession}
-                      activePaths={activePaths}
-                      visible={visible}
-                      selected={selected}
-                      copies={copies}
-                      onSelect={onSelect}
-                      instanceId={data.instance.id}
-                      depth={0}
-                      disclosurePreferences={disclosurePreferences}
-                      onDisclosureChange={onDisclosureChange}
-                      searchActive={searchActive}
-                      overviewFilter={overviewFilter}
-                      pageCounts={pageCounts}
-                      onLoadMore={onLoadMore}
-                    />
-                  ))}
-                  <LoadMoreBranch
-                    remaining={projectPage.remaining}
-                    onLoadMore={() => onLoadMore(projectPageKey)}
-                  />
-                </div>
-              ) : (
-                [...worktrees.entries()].map(([worktree, worktreeSessions]) => {
-                  const worktreeVisibleRows = worktreeSessions.some(({ id }) => visible.has(id));
-                  if (!worktreeVisibleRows) return null;
-                  const worktreeRoots = projectRootGroups.get(worktree) ?? [];
-                  const roots = order(worktreeRoots);
-                  const worktreeActivity = sumBranchActivity(worktreeRoots, activityBySession);
-                  const worktreeKey = JSON.stringify([
-                    "worktree",
-                    data.instance.id,
-                    groupId,
-                    worktree,
-                  ]);
-                  const worktreeVisible = searchActive && worktreeVisibleRows;
-                  const recentWorktreeForOpenProject =
-                    projectOpen && projectRecentWorktree === worktree;
-                  const worktreeOpen = disclosureIsOpen(
-                    disclosurePreferences,
-                    worktreeKey,
-                    (overviewFilter !== "idle" &&
-                      (worktreeActivity.running > 0 || worktreeActivity.retry > 0)) ||
-                      (recentPath?.projectKey === groupId && recentPath.worktree === worktree) ||
-                      recentWorktreeForOpenProject,
-                    worktreeVisible,
+              visibleSessions,
+              projectId,
+              projectRoots,
+              projectDirectory,
+              projectNamePath,
+              projectName,
+              latestActivity: latestUpdatedAt(visibleSessions),
+            };
+          })
+          .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+          .sort((a, b) => {
+            if (sort === "title") return a.projectName.localeCompare(b.projectName, locale);
+            const diff = b.latestActivity - a.latestActivity;
+            return diff !== 0 ? diff : a.projectName.localeCompare(b.projectName, locale);
+          })
+          .map(
+            ({
+              groupId,
+              visibleSessions,
+              projectId,
+              projectRoots,
+              projectDirectory,
+              projectNamePath,
+              projectName,
+            }) => {
+              const projectTooltip = [
+                projectNamePath || t("pathUnavailable"),
+                projectDirectory && projectDirectory !== projectNamePath ? projectDirectory : null,
+                projectId === null ? null : `${t("projectId")}: ${projectId}`,
+              ]
+                .filter(Boolean)
+                .join(" · ");
+              const projectActivity = sumBranchActivity(projectRoots, activityBySession);
+              const projectKey = JSON.stringify(["project", data.instance.id, groupId]);
+              const projectVisible = searchActive && visibleSessions.length > 0;
+              const projectOpen = disclosureIsOpen(
+                disclosurePreferences,
+                projectKey,
+                (overviewFilter !== "idle" &&
+                  (projectActivity.running > 0 || projectActivity.retry > 0)) ||
+                  recentPath?.projectKey === groupId,
+                projectVisible,
+              );
+              const worktrees = worktreesByProject.get(groupId) ?? new Map<string, LiveSession[]>();
+              const projectRootGroups =
+                rootsByProject.get(groupId) ?? new Map<string, LiveSession[]>();
+              const projectRecentWorktree = mostRecentWorktree(
+                projectRootGroups,
+                recentStatusFilter,
+              );
+              const projectPageKey = JSON.stringify([
+                "project-sessions",
+                data.instance.id,
+                groupId,
+              ]);
+              const projectPage = pageBranchRows(
+                order(projectRootGroups.get("") ?? []),
+                visible,
+                activePaths,
+                projectPageKey,
+                pageCounts,
+                searchActive,
+              );
+              const handleProjectDisclosureClick = (event: ReactMouseEvent<HTMLElement>) => {
+                const details = event.currentTarget.closest("details");
+                const opening = details instanceof HTMLDetailsElement && !details.open;
+                recordDisclosureClick(event, projectKey, onDisclosureChange, projectVisible);
+                const recentWorktree = projectRecentWorktree;
+                const recentWorktreeKey = JSON.stringify([
+                  "worktree",
+                  data.instance.id,
+                  groupId,
+                  recentWorktree,
+                ]);
+                if (
+                  opening &&
+                  !projectVisible &&
+                  recentWorktree !== undefined &&
+                  disclosurePreferences[recentWorktreeKey] === undefined
+                )
+                  onDisclosureChange(recentWorktreeKey, true);
+              };
+              const orderedWorktrees = [...worktrees.entries()]
+                .map(([worktree, worktreeSessions]) => {
+                  const visibleWorktreeSessions = worktreeSessions.filter(({ id }) =>
+                    visible.has(id),
                   );
-                  const pageKey = JSON.stringify([
-                    "worktree-sessions",
-                    data.instance.id,
-                    groupId,
-                    worktree,
-                  ]);
-                  const page = pageBranchRows(
-                    roots,
-                    visible,
-                    activePaths,
-                    pageKey,
-                    pageCounts,
-                    searchActive,
-                  );
+                  if (visibleWorktreeSessions.length === 0) return null;
                   const worktreeDisplayName = pathBasename(worktree) ?? worktree;
-                  return (
-                    <details
-                      className="worktree-tree"
-                      key={worktree || "default"}
-                      open={worktreeOpen}
-                    >
-                      {/* biome-ignore lint/a11y/noStaticElementInteractions: summary is the native keyboard/mouse trigger; controlled open state prevents a duplicate toggle. */}
-                      <summary
-                        title={worktree || undefined}
-                        onClick={(event) =>
-                          recordDisclosureClick(
-                            event,
-                            worktreeKey,
-                            onDisclosureChange,
-                            worktreeVisible,
-                          )
-                        }
-                      >
-                        <DisclosureChevron open={worktreeOpen} />
-                        {worktree
-                          ? t("worktreeLabel", { name: worktreeDisplayName })
-                          : t("noWorktree")}
-                        <ActivityCounts counts={worktreeActivity} />
-                        <span>{worktreeSessions.filter(({ id }) => visible.has(id)).length}</span>
-                      </summary>
-                      <div className="session-tree">
-                        {page.sessions.map((session) => (
-                          <SessionNode
-                            key={session.id}
-                            session={session}
-                            childSessions={childSessions}
-                            activityBySession={activityBySession}
-                            activePaths={activePaths}
-                            visible={visible}
-                            selected={selected}
-                            copies={copies}
-                            onSelect={onSelect}
-                            instanceId={data.instance.id}
-                            depth={0}
-                            disclosurePreferences={disclosurePreferences}
-                            onDisclosureChange={onDisclosureChange}
-                            searchActive={searchActive}
-                            overviewFilter={overviewFilter}
-                            pageCounts={pageCounts}
-                            onLoadMore={onLoadMore}
-                          />
-                        ))}
-                        <LoadMoreBranch
-                          remaining={page.remaining}
-                          onLoadMore={() => onLoadMore(pageKey)}
-                        />
-                      </div>
-                    </details>
-                  );
+                  return {
+                    worktree,
+                    worktreeSessions,
+                    visibleWorktreeSessions,
+                    worktreeDisplayName,
+                    latestActivity: latestUpdatedAt(visibleWorktreeSessions),
+                  };
                 })
-              )}
-            </details>
-          );
-        })}
+                .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+                .sort((a, b) => {
+                  if (sort === "title")
+                    return a.worktreeDisplayName.localeCompare(b.worktreeDisplayName, locale);
+                  const diff = b.latestActivity - a.latestActivity;
+                  return diff !== 0
+                    ? diff
+                    : a.worktreeDisplayName.localeCompare(b.worktreeDisplayName, locale);
+                });
+              return (
+                <details className="project-tree" key={groupId} open={projectOpen}>
+                  {/* biome-ignore lint/a11y/noStaticElementInteractions: summary is the native keyboard/mouse trigger; controlled open state prevents a duplicate toggle. */}
+                  <summary title={projectTooltip} onClick={handleProjectDisclosureClick}>
+                    <DisclosureChevron open={projectOpen} />
+                    {projectId === null
+                      ? t("directoryLabel", { name: projectName })
+                      : projectId.toLowerCase() === "global"
+                        ? projectName
+                        : t("projectLabel", { name: projectName })}
+                    <ActivityCounts counts={projectActivity} />
+                    <span>{visibleSessions.length}</span>
+                  </summary>
+                  {worktrees.size === 1 && worktrees.has("") ? (
+                    <div className="session-tree">
+                      {projectPage.sessions.map((session) => (
+                        <SessionNode
+                          key={session.id}
+                          session={session}
+                          childSessions={childSessions}
+                          activityBySession={activityBySession}
+                          activePaths={activePaths}
+                          visible={visible}
+                          selected={selected}
+                          copies={copies}
+                          onSelect={onSelect}
+                          instanceId={data.instance.id}
+                          depth={0}
+                          disclosurePreferences={disclosurePreferences}
+                          onDisclosureChange={onDisclosureChange}
+                          searchActive={searchActive}
+                          overviewFilter={overviewFilter}
+                          pageCounts={pageCounts}
+                          onLoadMore={onLoadMore}
+                          orderSessions={order}
+                        />
+                      ))}
+                      <LoadMoreBranch
+                        remaining={projectPage.remaining}
+                        onLoadMore={() => onLoadMore(projectPageKey)}
+                      />
+                    </div>
+                  ) : (
+                    orderedWorktrees.map(
+                      ({ worktree, visibleWorktreeSessions, worktreeDisplayName }) => {
+                        const worktreeRoots = projectRootGroups.get(worktree) ?? [];
+                        const roots = order(worktreeRoots);
+                        const worktreeActivity = sumBranchActivity(
+                          worktreeRoots,
+                          activityBySession,
+                        );
+                        const worktreeKey = JSON.stringify([
+                          "worktree",
+                          data.instance.id,
+                          groupId,
+                          worktree,
+                        ]);
+                        const worktreeVisible = searchActive && visibleWorktreeSessions.length > 0;
+                        const recentWorktreeForOpenProject =
+                          projectOpen && projectRecentWorktree === worktree;
+                        const worktreeOpen = disclosureIsOpen(
+                          disclosurePreferences,
+                          worktreeKey,
+                          (overviewFilter !== "idle" &&
+                            (worktreeActivity.running > 0 || worktreeActivity.retry > 0)) ||
+                            (recentPath?.projectKey === groupId &&
+                              recentPath.worktree === worktree) ||
+                            recentWorktreeForOpenProject,
+                          worktreeVisible,
+                        );
+                        const pageKey = JSON.stringify([
+                          "worktree-sessions",
+                          data.instance.id,
+                          groupId,
+                          worktree,
+                        ]);
+                        const page = pageBranchRows(
+                          roots,
+                          visible,
+                          activePaths,
+                          pageKey,
+                          pageCounts,
+                          searchActive,
+                        );
+                        return (
+                          <details
+                            className="worktree-tree"
+                            key={worktree || "default"}
+                            open={worktreeOpen}
+                          >
+                            {/* biome-ignore lint/a11y/noStaticElementInteractions: summary is the native keyboard/mouse trigger; controlled open state prevents a duplicate toggle. */}
+                            <summary
+                              title={worktree || undefined}
+                              onClick={(event) =>
+                                recordDisclosureClick(
+                                  event,
+                                  worktreeKey,
+                                  onDisclosureChange,
+                                  worktreeVisible,
+                                )
+                              }
+                            >
+                              <DisclosureChevron open={worktreeOpen} />
+                              {worktree
+                                ? t("worktreeLabel", { name: worktreeDisplayName })
+                                : t("noWorktree")}
+                              <ActivityCounts counts={worktreeActivity} />
+                              <span>{visibleWorktreeSessions.length}</span>
+                            </summary>
+                            <div className="session-tree">
+                              {page.sessions.map((session) => (
+                                <SessionNode
+                                  key={session.id}
+                                  session={session}
+                                  childSessions={childSessions}
+                                  activityBySession={activityBySession}
+                                  activePaths={activePaths}
+                                  visible={visible}
+                                  selected={selected}
+                                  copies={copies}
+                                  onSelect={onSelect}
+                                  instanceId={data.instance.id}
+                                  depth={0}
+                                  disclosurePreferences={disclosurePreferences}
+                                  onDisclosureChange={onDisclosureChange}
+                                  searchActive={searchActive}
+                                  overviewFilter={overviewFilter}
+                                  pageCounts={pageCounts}
+                                  onLoadMore={onLoadMore}
+                                  orderSessions={order}
+                                />
+                              ))}
+                              <LoadMoreBranch
+                                remaining={page.remaining}
+                                onLoadMore={() => onLoadMore(pageKey)}
+                              />
+                            </div>
+                          </details>
+                        );
+                      },
+                    )
+                  )}
+                </details>
+              );
+            },
+          )}
       </div>
     </details>
   );
@@ -1149,6 +1313,7 @@ function SessionNode({
   onLoadMore,
   searchActive,
   overviewFilter,
+  orderSessions,
 }: {
   readonly session: LiveSession;
   readonly childSessions: ReadonlyMap<string | null, LiveSession[]>;
@@ -1166,10 +1331,13 @@ function SessionNode({
   readonly onLoadMore: (key: string) => void;
   readonly searchActive: boolean;
   readonly overviewFilter: OverviewFilter;
+  readonly orderSessions: (items: readonly LiveSession[]) => LiveSession[];
 }) {
   const { t } = useLocale();
   if (!visible.has(session.id)) return null;
-  const visibleChildren = (childSessions.get(session.id) ?? []).filter(({ id }) => visible.has(id));
+  const visibleChildren = orderSessions(
+    (childSessions.get(session.id) ?? []).filter(({ id }) => visible.has(id)),
+  );
   const statusKey =
     `status${session.status.slice(0, 1).toUpperCase()}${session.status.slice(1)}` as Parameters<
       typeof t
@@ -1284,6 +1452,7 @@ function SessionNode({
                 onLoadMore={onLoadMore}
                 searchActive={searchActive}
                 overviewFilter={overviewFilter}
+                orderSessions={orderSessions}
               />
             ))}
             <LoadMoreBranch

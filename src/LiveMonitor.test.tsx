@@ -915,3 +915,96 @@ it("shows shell commands and states for only the selected session", async () => 
     "Shell running",
   );
 });
+
+it("sorts instances, projects, worktrees, roots, and children by latest activity and title", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "Live Monitor" }));
+  await waitFor(() => expect(monitor.start).toHaveBeenCalledOnce());
+  const onUpdate = monitor.start.mock.calls[0]?.[1] as (update: MonitorUpdate) => void;
+  const makeSession = (
+    id: string,
+    title: string,
+    projectId: string,
+    worktree: string,
+    updatedAt: number,
+    parentId: string | null = null,
+    status: MonitorUpdate["sessions"][number]["status"] = "running",
+  ): MonitorUpdate["sessions"][number] => ({
+    id,
+    parentId,
+    title,
+    directory: `Q:/work/${projectId}`,
+    projectId,
+    worktree: `Q:/work/${projectId}/${worktree}`,
+    agent: null,
+    model: null,
+    provider: null,
+    status,
+    outcome: null,
+    updatedAt,
+    tool: null,
+    activity: null,
+    delegated: parentId !== null,
+    canOpen: false,
+    shells: [],
+  });
+
+  await act(async () => {
+    onUpdate({
+      instance: { id: "inst-old", label: "Zebra Older Instance", state: "online", updatedAt: 100 },
+      sessions: [makeSession("ses_inst_old", "Old instance root", "proj-old", "wt-old", 100)],
+    });
+    onUpdate({
+      instance: { id: "inst-new", label: "Alpha Newer Instance", state: "online", updatedAt: 50 },
+      sessions: [
+        makeSession("ses_p1_old", "Proj1 older wt root", "proj-1", "wt-a-old", 200),
+        makeSession("ses_p1_new", "Proj1 newer wt root", "proj-1", "wt-b-new", 400),
+        makeSession("ses_p2_parent", "Proj2 parent", "proj-2", "wt-main", 300),
+        makeSession("ses_p2_child_old", "Child old", "proj-2", "wt-main", 350, "ses_p2_parent"),
+        makeSession("ses_p2_child_new", "Child newest", "proj-2", "wt-main", 900, "ses_p2_parent"),
+      ],
+    });
+  });
+
+  const instanceNames = Array.from(document.querySelectorAll(".instance-name")).map(
+    (el) => el.textContent,
+  );
+  expect(instanceNames).toEqual(["Alpha Newer Instance", "Zebra Older Instance"]);
+
+  const newerInstance = screen.getByText("Alpha Newer Instance").closest("details.instance-tree");
+  if (!newerInstance) throw new Error("Newer instance tree missing");
+  const projectSummaries = Array.from(
+    newerInstance.querySelectorAll(":scope > .instance-contents > details.project-tree > summary"),
+  ).map((el) => el.textContent);
+  expect(projectSummaries[0]).toContain("wt-main");
+  expect(projectSummaries[1]).toContain("wt-b-new");
+
+  const proj1Tree = screen.getByText("Project wt-b-new").closest("details.project-tree");
+  if (!proj1Tree) throw new Error("Proj1 tree missing");
+  const wtSummaries = Array.from(
+    proj1Tree.querySelectorAll(":scope > details.worktree-tree > summary"),
+  ).map((el) => el.textContent);
+  expect(wtSummaries[0]).toContain("wt-b-new");
+  expect(wtSummaries[1]).toContain("wt-a-old");
+
+  const parentNode = screen
+    .getByRole("button", { name: "Select Proj2 parent" })
+    .closest(".session-node");
+  if (!parentNode) throw new Error("Parent node missing");
+  const childTitles = Array.from(
+    parentNode.querySelectorAll(":scope > details.child-tree .session-title"),
+  ).map((el) => el.textContent);
+  expect(childTitles).toEqual(["Child newest", "Child old"]);
+
+  await user.selectOptions(screen.getByLabelText("Sort by"), "title");
+  const childTitlesByName = Array.from(
+    parentNode.querySelectorAll(":scope > details.child-tree .session-title"),
+  ).map((el) => el.textContent);
+  expect(childTitlesByName).toEqual(["Child newest", "Child old"]);
+  const wtSummariesByTitle = Array.from(
+    proj1Tree.querySelectorAll(":scope > details.worktree-tree > summary"),
+  ).map((el) => el.textContent);
+  expect(wtSummariesByTitle[0]).toContain("wt-a-old");
+  expect(wtSummariesByTitle[1]).toContain("wt-b-new");
+});

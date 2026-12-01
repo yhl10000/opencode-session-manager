@@ -1,4 +1,4 @@
-use super::{Endpoint, Update, watch};
+use super::{Endpoint, Update, UpdateSink, watch};
 use reqwest::{Client, Url};
 use serde_json::{Value, json};
 use std::{
@@ -113,6 +113,7 @@ async fn two_endpoints_keep_independent_status_and_recover_with_a_fresh_snapshot
         }
         Ok(())
     });
+    let sink: UpdateSink = Arc::new(move |update| sink.send(update).is_ok());
     let mut workers = tokio::task::JoinSet::new();
     for url in [left.clone(), right.clone()] {
         workers.spawn(watch(

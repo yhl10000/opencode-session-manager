@@ -1,3 +1,9 @@
+#[cfg(any(feature = "desktop", test))]
+mod active_overlay;
+#[cfg(any(feature = "desktop", test))]
+mod active_overlay_preferences;
+#[cfg(feature = "desktop")]
+mod active_overlay_window;
 pub mod deletion;
 #[cfg(feature = "desktop")]
 pub mod desktop;

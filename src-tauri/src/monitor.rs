@@ -167,6 +167,17 @@ impl Session {
         }
     }
 
+    pub(crate) fn has_running_shell(&self) -> bool {
+        self.shells.iter().any(|shell| shell.status == "running")
+    }
+
+    pub(crate) fn overlay_labels(&self) -> (String, String) {
+        (
+            self.title.chars().take(180).collect(),
+            crate::grouping::directory_name(self.worktree.as_deref().unwrap_or(&self.directory)),
+        )
+    }
+
     fn record_shell(&mut self, shell: ShellCommand) {
         self.shells.retain(|entry| entry.id != shell.id);
         self.shells.insert(0, shell);
@@ -437,9 +448,7 @@ impl InstanceData {
                     row.status = "unknown";
                     row.clear_tool();
                     row.invalidate_running_shells();
-                } else if matches!(row.status, "idle" | "unknown")
-                    && row.shells.iter().any(|shell| shell.status == "running")
-                {
+                } else if matches!(row.status, "idle" | "unknown") && row.has_running_shell() {
                     row.status = "running";
                 }
                 row

@@ -1,4 +1,6 @@
 use crate::{
+    active_overlay::{OverlayCache, OverlaySnapshot},
+    active_overlay_window,
     discovery::{executable, is_v2, metadata_output},
     grouping::normalized_directory,
     launcher::validate_session_id,
@@ -13,7 +15,7 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     sync::{
-        Mutex,
+        Arc, Mutex,
         atomic::{AtomicU32, Ordering},
     },
     time::Duration,
@@ -100,10 +102,13 @@ pub(crate) struct Update {
     sessions: Vec<Session>,
 }
 
+type UpdateSink = Arc<dyn Fn(Update) -> bool + Send + Sync>;
+
 #[derive(Default)]
 pub(crate) struct Monitor {
     next: AtomicU32,
     current: Mutex<Option<(u32, tauri::async_runtime::JoinHandle<()>)>>,
+    overlay: Arc<Mutex<OverlayCache>>,
 }
 
 impl Monitor {
@@ -111,6 +116,7 @@ impl Monitor {
         &self,
         inputs: Vec<EndpointInput>,
         sink: Channel<Update>,
+        app: tauri::AppHandle,
     ) -> Result<u32, &'static str> {
         if inputs.len() > 16 {
             return Err("Too many local monitor endpoints");
@@ -145,9 +151,30 @@ impl Monitor {
             old.abort();
         }
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        self.overlay
+            .lock()
+            .map_err(|_| "Cannot access monitor overlay")?
+            .reset(Some(id));
+        let overlay = Arc::clone(&self.overlay);
+        let forward: UpdateSink = Arc::new(move |update| {
+            let snapshot = overlay.lock().ok().and_then(|mut cache| {
+                cache
+                    .update(
+                        id,
+                        &update.instance.id,
+                        update.instance.state,
+                        &update.sessions,
+                    )
+                    .then(|| cache.snapshot())
+            });
+            if let Some(snapshot) = snapshot {
+                active_overlay_window::publish(&app, &snapshot);
+            }
+            sink.send(update).is_ok()
+        });
         *current = Some((
             id,
-            tauri::async_runtime::spawn(supervise(client, endpoints, sink)),
+            tauri::async_runtime::spawn(supervise(client, endpoints, forward)),
         ));
         Ok(id)
     }
@@ -161,8 +188,19 @@ impl Monitor {
             && let Some((_, task)) = current.take()
         {
             task.abort();
+            self.overlay
+                .lock()
+                .map_err(|_| "Cannot access monitor overlay")?
+                .reset(None);
         }
         Ok(())
+    }
+
+    pub fn overlay_snapshot(&self) -> Result<OverlaySnapshot, &'static str> {
+        self.overlay
+            .lock()
+            .map(|cache| cache.snapshot())
+            .map_err(|_| "Cannot access monitor overlay")
     }
 }
 
@@ -198,7 +236,7 @@ fn read_registry(path: &Path) -> Option<Endpoint> {
     })
 }
 
-async fn supervise(client: Client, endpoints: BTreeMap<String, Endpoint>, sink: Channel<Update>) {
+async fn supervise(client: Client, endpoints: BTreeMap<String, Endpoint>, sink: UpdateSink) {
     let mut manual = JoinSet::new();
     let manual_urls: BTreeSet<_> = endpoints.keys().cloned().collect();
     for endpoint in endpoints.into_values() {
@@ -242,14 +280,14 @@ async fn supervise(client: Client, endpoints: BTreeMap<String, Endpoint>, sink: 
 }
 
 fn publish(
-    sink: &Channel<Update>,
+    sink: &UpdateSink,
     endpoint: &Endpoint,
     state: State,
     updated_at: Option<u64>,
     data: &InstanceData,
     local: bool,
 ) -> bool {
-    sink.send(Update {
+    sink(Update {
         instance: Instance {
             id: endpoint.id(),
             label: endpoint.label(),
@@ -258,7 +296,6 @@ fn publish(
         },
         sessions: data.view(state, local),
     })
-    .is_ok()
 }
 
 fn request(
@@ -439,7 +476,7 @@ async fn recover_shells(
     }
 }
 
-async fn watch(client: Client, endpoint: Endpoint, sink: Channel<Update>) {
+async fn watch(client: Client, endpoint: Endpoint, sink: UpdateSink) {
     let mut data = InstanceData::default();
     let mut updated = None;
     if !publish(&sink, &endpoint, State::Connecting, updated, &data, false) {
@@ -467,7 +504,7 @@ async fn watch(client: Client, endpoint: Endpoint, sink: Channel<Update>) {
 async fn connected(
     client: &Client,
     endpoint: &Endpoint,
-    sink: &Channel<Update>,
+    sink: &UpdateSink,
     data: &mut InstanceData,
     updated: &mut Option<u64>,
 ) -> Result<(), State> {
