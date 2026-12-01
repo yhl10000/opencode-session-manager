@@ -3,6 +3,11 @@
 A Windows desktop app for browsing and searching local OpenCode sessions, viewing metadata and limited text previews, and opening selected sessions via Windows Terminal using the native OpenCode CLI. Browsing is read-only by default; official CLI is invoked after delete confirmation. It complements the OpenCode TUI, does not replace or embed it.
 
 This project is released under the [MIT License](LICENSE).
+<img width="1527" height="1083" alt="image" src="https://github.com/user-attachments/assets/96cee916-a863-4d32-b34a-7d8cdec4fbf0" />
+
+<img width="1511" height="923" alt="image" src="https://github.com/user-attachments/assets/6b0d8737-d890-4360-9f2d-d33dc7a6e8a2" />
+<img width="620" height="571" alt="image" src="https://github.com/user-attachments/assets/14639d6b-e248-43f2-b0f8-8304066f62ad" />
+
 
 ## Download and Installation
 
