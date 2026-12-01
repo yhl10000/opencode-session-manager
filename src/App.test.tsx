@@ -20,6 +20,8 @@ beforeEach(() => {
         };
       case "launch_session":
         return "dispatch-123";
+      case "launch_new_session":
+        return "dispatch-new-456";
       case "open_directory":
         return undefined;
       default:
@@ -89,6 +91,25 @@ it("opens a project folder through the existing session directory command", asyn
   expect(
     await screen.findByText("Directory open request sent to Windows Explorer."),
   ).toBeInTheDocument();
+});
+it("launches a fresh session in a collapsed project folder without changing selection", async () => {
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: /Select Build parser/ }));
+  const detail = screen.getByRole("region", { name: "Session details" });
+  expect(await within(detail).findByText("ses_b")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Collapse all projects" }));
+
+  const newButton = screen.getByRole("button", { name: "New session in Alpha" });
+  expect(newButton).toHaveAttribute("title", "New session");
+  await userEvent.click(newButton);
+
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("launch_new_session", { sessionId: "ses_a" }),
+  );
+  expect(invoke.mock.calls.filter(([command]) => command === "launch_session")).toHaveLength(0);
+  expect(invoke.mock.calls.filter(([command]) => command === "get_session_detail")).toHaveLength(1);
+  expect(within(detail).getByText("ses_b")).toBeInTheDocument();
+  expect(await screen.findByText(/dispatch-new-456/)).toBeInTheDocument();
 });
 it("discards older detail when selections resolve out of order", async () => {
   let resolveOld: ((value: SessionDetail) => void) | undefined;

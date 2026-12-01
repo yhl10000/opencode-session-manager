@@ -3,7 +3,7 @@ import type { UiMessage } from "../i18n/messages";
 import { api, errorMessage } from "../lib/api";
 import type { LaunchMode } from "../lib/types";
 
-export type SessionAction = LaunchMode | "copy" | "directory";
+export type SessionAction = LaunchMode | "new" | "copy" | "directory";
 export type Notice = { readonly message: UiMessage; readonly error: boolean };
 
 export function useActions() {
@@ -22,6 +22,14 @@ export function useActions() {
           const receipt = await api.launchSession(sessionId, action);
           setNotice({
             message: { key: "launchReceipt", values: { receipt } },
+            error: false,
+          });
+          break;
+        }
+        case "new": {
+          const receipt = await api.launchNewSession(sessionId);
+          setNotice({
+            message: { key: "newSessionReceipt", values: { receipt } },
             error: false,
           });
           break;

@@ -1,6 +1,29 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
 use session_manager::launcher::{LaunchMode, LaunchTarget, terminal_arguments};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+fn wait_for_dispatch(receipt: &Path) -> std::io::Result<String> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !receipt.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "fake terminal did not dispatch"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    std::fs::read_to_string(receipt)
+}
+
+fn decode_script(encoded: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let bytes = STANDARD.decode(encoded)?;
+    let units = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| u16::from_le_bytes(*b))
+        .collect::<Vec<_>>();
+    Ok(String::from_utf16(&units)?)
+}
 
 #[test]
 fn discovered_cli_launches_with_real_help_formats() {
@@ -89,21 +112,36 @@ fn discovered_cli_launch_child() {
             continue;
         }
         assert!(result.unwrap().contains("Dispatched Windows Terminal"));
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !std::path::Path::new(&receipt).exists() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "fake terminal did not dispatch"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        let arguments = std::fs::read_to_string(&receipt).unwrap();
+        let arguments = wait_for_dispatch(Path::new(&receipt)).unwrap();
         assert!(arguments.starts_with(match mode {
             LaunchMode::Tab => "-w\n0\nnew-tab\n",
             LaunchMode::Window => "-w\nnew\nnew-tab\n",
         }));
         std::fs::remove_file(&receipt).unwrap();
     }
+
+    let id = std::env::var("CLI_ID").unwrap();
+    let directory = discovery.repository.session(&id).unwrap().directory;
+    let requested = session_manager::launcher::launch_new(&discovery, &id).unwrap();
+    assert!(requested.starts_with(&format!(
+        "Dispatched Windows Terminal new session launch request for {directory} (dispatcher PID "
+    )));
+    assert!(requested.ends_with("). TUI readiness is not confirmed."));
+    let arguments = wait_for_dispatch(Path::new(&receipt)).unwrap();
+    assert!(arguments.starts_with("-w\n0\nnew-tab\n"));
+    let script = decode_script(arguments.lines().last().unwrap()).unwrap();
+    assert!(script.contains(&format!(
+        "Set-Location -LiteralPath '{}'",
+        directory.replace('\'', "''")
+    )));
+    assert!(script.contains(&format!(
+        "& '{}';",
+        discovery.opencode.to_string_lossy().replace('\'', "''")
+    )));
+    for flag in ["--session", "--continue", "--prompt"] {
+        assert!(!script.contains(flag));
+    }
+    std::fs::remove_file(receipt).unwrap();
 }
 
 #[test]
@@ -123,14 +161,7 @@ fn encoded_script_keeps_unicode_and_metacharacters_literal() {
     );
     assert!(!args.iter().any(|argument| argument == &target.directory));
     assert!(args.iter().all(|argument| !argument.contains(';')));
-    let bytes = STANDARD.decode(args.last().unwrap()).unwrap();
-    let units = bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|b| u16::from_le_bytes([b[0], b[1]]))
-        .collect::<Vec<_>>();
-    let script = String::from_utf16(&units).unwrap();
+    let script = decode_script(args.last().unwrap()).unwrap();
     assert!(script.contains("'Q:\\Unicode 中\\O''Brien;next'"));
     assert!(script.contains("& 'C:\\O''Brien;tools\\opencode.exe' --session 'ses_safe'"));
     assert!(!script.contains("--pure"));

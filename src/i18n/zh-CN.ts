@@ -82,6 +82,8 @@ export const chinese = {
   copyId: "复制会话 ID",
   openDirectory: "打开目录",
   openProjectFolder: "打开项目文件夹 {name}",
+  newSession: "新建会话",
+  newSessionInProject: "在 {name} 中新建会话",
   rename: "重命名会话",
   renameExplanation: "更新 OpenCode 中的会话标题，对话历史保持不变。",
   sessionTitle: "会话标题",
@@ -121,6 +123,8 @@ export const chinese = {
   system: "系统",
   tool: "工具",
   launchReceipt: "启动请求已发送：{receipt}。请查看 Windows Terminal；尚未确认会话已恢复。",
+  newSessionReceipt:
+    "新建会话启动请求已发送：{receipt}。请查看 Windows Terminal；尚未确认 TUI 已就绪。",
   copied: "会话 ID 已复制到剪贴板。",
   directorySent: "打开目录的请求已发送至 Windows 资源管理器。",
   requestFailed: "桌面请求失败，请重试。",

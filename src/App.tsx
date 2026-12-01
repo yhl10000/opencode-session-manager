@@ -135,6 +135,7 @@ function Workspace() {
               onLaunch={(id) => void actions.perform(id, "tab")}
               onMenu={setMenu}
               onOpenProject={(id) => void actions.perform(id, "directory")}
+              onNewSession={(id) => void actions.perform(id, "new")}
               opening={actions.pending !== null}
               onDelete={deletion.ask}
               deleting={deletion.pending}

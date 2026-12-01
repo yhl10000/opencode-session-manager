@@ -81,6 +81,8 @@ export const english = {
   copyId: "Copy session ID",
   openDirectory: "Open directory",
   openProjectFolder: "Open project folder {name}",
+  newSession: "New session",
+  newSessionInProject: "New session in {name}",
   rename: "Rename session",
   renameExplanation:
     "Update this session's title in OpenCode. Conversation history stays unchanged.",
@@ -123,6 +125,8 @@ export const english = {
   tool: "Tool",
   launchReceipt:
     "Launch request dispatched: {receipt}. Check Windows Terminal; session resume is not confirmed.",
+  newSessionReceipt:
+    "New session launch request dispatched: {receipt}. Check Windows Terminal; TUI readiness is not confirmed.",
   copied: "Session ID copied to clipboard.",
   directorySent: "Directory open request sent to Windows Explorer.",
   requestFailed: "The desktop request failed. Try again.",

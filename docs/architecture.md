@@ -50,6 +50,8 @@ The catalog retains all sessions, including hidden children. Project deletion us
 
 The backend reports process dispatch, not successful session loading. OpenCode startup, plugin initialization, history rendering, and readiness for keyboard input happen in the separate terminal process. Errors after dispatch may only be visible in that terminal. Some child sessions may open in a history-oriented view rather than an editable prompt.
 
+The folder's New session action uses an existing session ID only to resolve the recorded directory. It dispatches the same terminal-tab launcher without `--session`, `--continue`, or a prompt. OpenCode owns the new session lifecycle; the manager does not create a database record.
+
 ## Trust and privacy boundaries
 
 Deletion requires a modal confirmation before IPC invocation. The backend checks existing session membership and refuses a selection that could cascade into unselected children. Complete selected sets are deleted leaf-first via the official CLI, with a fresh catalog after each operation because CLI exit success alone can conceal incomplete cleanup. Partial failures stop further deletion and return the actual remaining catalog. New sessions created after confirmation are not automatically added to the deletion set; concurrent native OpenCode changes should be avoided during deletion. Project deletion confirmation includes hidden child sessions from the raw catalog. Working folders and source files are never deletion targets.

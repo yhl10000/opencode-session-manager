@@ -26,6 +26,13 @@ export const api = {
     );
     return nativeReceipt ? `${nativeReceipt[1]} / PID ${nativeReceipt[2]}` : receipt;
   },
+  async launchNewSession(sessionId: string) {
+    const receipt = z.string().parse(await invoke<unknown>("launch_new_session", { sessionId }));
+    const nativeReceipt = receipt.match(
+      /^Dispatched Windows Terminal new session launch request for (.+) \(dispatcher PID (\d+)\)\. TUI readiness is not confirmed\.$/,
+    );
+    return nativeReceipt ? `${nativeReceipt[1]} / PID ${nativeReceipt[2]}` : receipt;
+  },
   async openDirectory(sessionId: string): Promise<void> {
     await invoke("open_directory", { sessionId });
   },

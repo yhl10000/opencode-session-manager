@@ -30,6 +30,14 @@ fn quote(value: &str) -> String {
 }
 
 pub fn terminal_arguments(target: &LaunchTarget, mode: LaunchMode) -> Result<Vec<String>> {
+    build_terminal_arguments(target, mode, true)
+}
+
+fn build_terminal_arguments(
+    target: &LaunchTarget,
+    mode: LaunchMode,
+    resume: bool,
+) -> Result<Vec<String>> {
     validate_session_id(&target.session_id)?;
     if target
         .powershell
@@ -41,11 +49,18 @@ pub fn terminal_arguments(target: &LaunchTarget, mode: LaunchMode) -> Result<Vec
             target.powershell.clone(),
         ));
     }
+    let (arguments, retry_hint) = if resume {
+        (
+            format!(" --session {}", quote(&target.session_id)),
+            "Check the session ID and directory",
+        )
+    } else {
+        (String::new(), "Check the directory")
+    };
     let script = format!(
-        "$ErrorActionPreference = 'Stop'; try {{ Set-Location -LiteralPath {}; & {} --session {}; if ($LASTEXITCODE -ne 0) {{ Write-Host ('OpenCode exited with code ' + $LASTEXITCODE + '. Check the session ID and directory, then retry.') -ForegroundColor Red }} }} catch {{ Write-Host ('Unable to open OpenCode session: ' + $_.Exception.Message + '. Check that OpenCode is installed and this directory is accessible.') -ForegroundColor Red }}",
+        "$ErrorActionPreference = 'Stop'; try {{ Set-Location -LiteralPath {}; & {}{arguments}; if ($LASTEXITCODE -ne 0) {{ Write-Host ('OpenCode exited with code ' + $LASTEXITCODE + '. {retry_hint}, then retry.') -ForegroundColor Red }} }} catch {{ Write-Host ('Unable to open OpenCode session: ' + $_.Exception.Message + '. Check that OpenCode is installed and this directory is accessible.') -ForegroundColor Red }}",
         quote(&target.directory),
         quote(&target.opencode.to_string_lossy()),
-        quote(&target.session_id)
     );
     let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
     let window = match mode {
@@ -65,12 +80,20 @@ pub fn terminal_arguments(target: &LaunchTarget, mode: LaunchMode) -> Result<Vec
 }
 
 pub fn launch(discovery: &Discovery, id: &str, mode: LaunchMode) -> Result<String> {
+    dispatch(discovery, id, mode, true)
+}
+
+pub fn launch_new(discovery: &Discovery, directory_session_id: &str) -> Result<String> {
+    dispatch(discovery, directory_session_id, LaunchMode::Tab, false)
+}
+
+fn dispatch(discovery: &Discovery, id: &str, mode: LaunchMode, resume: bool) -> Result<String> {
     validate_session_id(id)?;
     let session = discovery.repository.session(id)?;
     if !std::path::Path::new(&session.directory).is_dir() {
         return Err(BackendError::MissingDirectory(session.directory));
     }
-    if !discovery.supports_session {
+    if resume && !discovery.supports_session {
         return Err(BackendError::Discovery(
             "Installed OpenCode does not advertise --session".into(),
         ));
@@ -86,8 +109,15 @@ pub fn launch(discovery: &Discovery, id: &str, mode: LaunchMode) -> Result<Strin
         opencode: discovery.opencode.clone(),
         powershell: executable("pwsh")?,
     };
-    let arguments = terminal_arguments(&target, mode)?;
+    let arguments = build_terminal_arguments(&target, mode, resume)?;
     let child = Command::new(executable("wt")?).args(arguments).spawn()?;
+    if !resume {
+        return Ok(format!(
+            "Dispatched Windows Terminal new session launch request for {} (dispatcher PID {}). TUI readiness is not confirmed.",
+            target.directory,
+            child.id()
+        ));
+    }
     Ok(format!(
         "Dispatched Windows Terminal launch request for {id} (dispatcher PID {}). Session loading and TUI readiness are not confirmed.",
         child.id()

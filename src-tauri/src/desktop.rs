@@ -64,6 +64,19 @@ async fn launch_session(
 }
 
 #[tauri::command]
+async fn launch_new_session(
+    session_id: String,
+    state: State<'_, Arc<BackendState>>,
+) -> std::result::Result<String, String> {
+    let state = Arc::clone(state.inner());
+    blocking(move || {
+        let discovery = state.discovery()?;
+        launcher::launch_new(&discovery, &session_id)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn open_directory(
     session_id: String,
     state: State<'_, Arc<BackendState>>,
@@ -91,6 +104,7 @@ pub fn run() -> std::result::Result<(), tauri::Error> {
             get_catalog,
             get_session_detail,
             launch_session,
+            launch_new_session,
             open_directory,
             delete_sessions,
             rename_session

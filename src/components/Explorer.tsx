@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Folder, FolderOpen, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Folder, FolderOpen, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useActivityClock } from "../hooks/useActivityClock";
 import { useExplorerView } from "../hooks/useExplorerView";
@@ -18,6 +18,7 @@ type Props = {
   readonly onLaunch: (id: string) => void;
   readonly onMenu: (position: MenuPosition) => void;
   readonly onOpenProject?: (sessionId: string) => void;
+  readonly onNewSession?: (sessionId: string) => void;
   readonly opening?: boolean;
   readonly onDelete?: (request: DeleteRequest) => void;
   readonly deleting?: boolean;
@@ -34,6 +35,7 @@ export function Explorer({
   onLaunch,
   onMenu,
   onOpenProject,
+  onNewSession,
   opening,
   onDelete,
   deleting,
@@ -104,6 +106,20 @@ export function Explorer({
                     onClick={() => onOpenProject(firstSession.id)}
                   >
                     <FolderOpen aria-hidden="true" />
+                  </button>
+                )}
+                {onNewSession && firstSession && (
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={t("newSessionInProject", {
+                      name: project.name || t("unnamedProject"),
+                    })}
+                    title={t("newSession")}
+                    disabled={opening}
+                    onClick={() => onNewSession(firstSession.id)}
+                  >
+                    <Plus aria-hidden="true" />
                   </button>
                 )}
                 {onDelete && (
