@@ -1,8 +1,9 @@
 import { AlertCircle, CheckCircle2, Database, RefreshCw, Terminal, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DeleteDialog } from "./components/DeleteDialog";
 import { DetailPanel } from "./components/DetailPanel";
 import { Explorer } from "./components/Explorer";
+import { ForkDialog } from "./components/ForkDialog";
 import { LiveMonitor } from "./components/LiveMonitor";
 import { RenameDialog } from "./components/RenameDialog";
 import { type MenuPosition, SessionMenu } from "./components/SessionMenu";
@@ -10,9 +11,11 @@ import { StatePanel } from "./components/StatePanel";
 import { useActions } from "./hooks/useActions";
 import { useCatalog } from "./hooks/useCatalog";
 import { useDeletion } from "./hooks/useDeletion";
+import { useFork } from "./hooks/useFork";
 import { useRename } from "./hooks/useRename";
 import { useTheme } from "./hooks/useTheme";
 import { LocaleProvider, Message, useLocale } from "./i18n/locale";
+import { isV2OpenCodeVersion } from "./lib/types";
 
 export function App() {
   return (
@@ -28,11 +31,18 @@ function Workspace() {
   const deletion = useDeletion(replaceCatalog);
   const rename = useRename(replaceCatalog);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedIdRef = useRef<string | null>(null);
+  selectedIdRef.current = selectedId;
+  const actions = useActions();
+  const fork = useFork((sourceId, result, openNewSession) => {
+    replaceCatalog(result.catalog);
+    if (selectedIdRef.current === sourceId) setSelectedId(result.sessionId);
+    if (openNewSession) void actions.perform(result.sessionId, "tab");
+  });
   const [menu, setMenu] = useState<MenuPosition | null>(null);
   const [counts, setCounts] = useState({ projects: 0, sessions: 0 });
   const [workspaceTab, setWorkspaceTab] = useState<"sessions" | "monitor">("sessions");
   const closeMenu = useCallback(() => setMenu(null), []);
-  const actions = useActions();
   const selected = catalog?.sessions.find((session) => session.id === selectedId);
   useEffect(() => {
     if (catalog && selectedId !== null && !selected) setSelectedId(null);
@@ -152,6 +162,11 @@ function Workspace() {
                 }
                 pending={actions.pending !== null}
                 onAction={(id, action) => void actions.perform(id, action)}
+                onFork={
+                  isV2OpenCodeVersion(catalog.opencodeVersion)
+                    ? () => fork.ask(selected)
+                    : undefined
+                }
               />
             ) : (
               <section className="detail">
@@ -277,6 +292,26 @@ function Workspace() {
           error={rename.error}
           onCancel={rename.cancel}
           onConfirm={(title) => void rename.confirm(title)}
+        />
+      )}
+      {fork.session && (
+        <ForkDialog
+          session={fork.session}
+          query={fork.query}
+          messages={fork.messages}
+          nextBeforeSeq={fork.nextBeforeSeq}
+          loadingPoints={fork.loadingPoints}
+          loadingMore={fork.loadingMore}
+          pointsError={fork.pointsError}
+          pending={fork.pending}
+          error={fork.error}
+          onQueryChange={fork.setQuery}
+          onCancel={fork.cancel}
+          onLoadMore={fork.loadMore}
+          onRetryPoints={fork.retryPoints}
+          onFork={(beforeMessageId, openNewSession) =>
+            void fork.confirm(beforeMessageId, openNewSession)
+          }
         />
       )}
     </div>

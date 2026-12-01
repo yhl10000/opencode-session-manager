@@ -22,6 +22,8 @@ pub enum BackendError {
     Deletion(String),
     #[error("Session rename failed: {0}")]
     Rename(String),
+    #[error("Session fork failed: {0}")]
+    Fork(String),
     #[error("Application is closing; session mutations are no longer accepted")]
     ShuttingDown,
     #[error("Mutation state is unavailable. Restart the app.")]

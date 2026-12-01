@@ -1,7 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { z } from "zod";
 import type { MessageKey, UiMessage } from "../i18n/messages";
-import { catalogSchema, deleteResultSchema, detailSchema, type LaunchMode } from "./types";
+import {
+  catalogSchema,
+  deleteResultSchema,
+  detailSchema,
+  forkPointsSchema,
+  forkResultSchema,
+  type LaunchMode,
+} from "./types";
 
 export function isDesktop(): boolean {
   return "__TAURI_INTERNALS__" in window;
@@ -18,6 +25,16 @@ export const api = {
   },
   async getSessionDetail(sessionId: string) {
     return detailSchema.parse(await invoke<unknown>("get_session_detail", { sessionId }));
+  },
+  async getForkPoints(sessionId: string, beforeSeq: number | null, query = "") {
+    return forkPointsSchema.parse(
+      await invoke<unknown>("get_fork_points", { sessionId, beforeSeq, query }),
+    );
+  },
+  async forkSession(sessionId: string, beforeMessageId: string | null) {
+    return forkResultSchema.parse(
+      await invoke<unknown>("fork_session", { sessionId, beforeMessageId }),
+    );
   },
   async launchSession(sessionId: string, mode: LaunchMode) {
     const receipt = z.string().parse(await invoke<unknown>("launch_session", { sessionId, mode }));
@@ -50,6 +67,7 @@ const nativeErrors: readonly (readonly [string, MessageKey])[] = [
   ["Deletion refused:", "deletionError"],
   ["Deletion stopped", "deletionError"],
   ["Session rename failed:", "renameError"],
+  ["Session fork failed:", "forkError"],
   ["Application is closing; session mutations are no longer accepted", "closingError"],
   ["Mutation state is unavailable. Restart the app.", "mutationError"],
 ];

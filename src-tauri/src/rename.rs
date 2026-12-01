@@ -1,6 +1,6 @@
 use crate::{
     discovery::Discovery,
-    dto::Catalog,
+    dto::{Catalog, SessionSummary},
     error::{BackendError, Result},
     launcher::validate_session_id,
     rename_api::{RenameApi, parse_endpoint},
@@ -20,9 +20,28 @@ pub fn rename(discovery: &Discovery, id: &str, title: &str) -> Result<Catalog> {
         ));
     }
     let session = discovery.repository.session(id)?;
+    with_session_api(discovery, &session, |api| api.update(id, title))?;
+    let catalog = discovery.repository.catalog()?;
+    if !catalog
+        .sessions
+        .iter()
+        .any(|session| session.id == id && session.title == title)
+    {
+        return Err(BackendError::Rename(
+            "API update was not visible in the discovered database; refresh before retrying".into(),
+        ));
+    }
+    Ok(catalog)
+}
+
+pub(crate) fn with_session_api<T>(
+    discovery: &Discovery,
+    session: &SessionSummary,
+    action: impl FnOnce(&RenameApi) -> Result<T>,
+) -> Result<T> {
     let directory = Path::new(&session.directory);
     if !directory.is_dir() {
-        return Err(BackendError::MissingDirectory(session.directory));
+        return Err(BackendError::MissingDirectory(session.directory.clone()));
     }
     let v2 = crate::discovery::is_v2(discovery.repository.version());
     let mut check = command(&discovery.opencode, directory);
@@ -68,19 +87,9 @@ pub fn rename(discovery: &Discovery, id: &str, title: &str) -> Result<Catalog> {
     server.ensure_running()?;
     let mut api = RenameApi::new(endpoint, credentials, &session.directory)?;
     api.v2 = v2;
-    api.verify_session(&session)?;
+    api.verify_session(session)?;
     server.ensure_running()?;
-    api.update(id, title)?;
+    let result = action(&api)?;
     server.stop()?;
-    let catalog = discovery.repository.catalog()?;
-    if !catalog
-        .sessions
-        .iter()
-        .any(|session| session.id == id && session.title == title)
-    {
-        return Err(BackendError::Rename(
-            "API update was not visible in the discovered database; refresh before retrying".into(),
-        ));
-    }
-    Ok(catalog)
+    Ok(result)
 }

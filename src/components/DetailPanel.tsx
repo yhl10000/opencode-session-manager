@@ -1,6 +1,7 @@
 import {
   Copy,
   FolderOpen,
+  GitFork,
   LockKeyhole,
   MessageSquare,
   PanelTop,
@@ -19,6 +20,7 @@ type Props = {
   readonly projectName: string;
   readonly pending: boolean;
   readonly onAction: (id: string, action: SessionAction) => void;
+  readonly onFork?: (() => void) | undefined;
 };
 function Preview({
   state,
@@ -78,7 +80,7 @@ function Preview({
       return assertNever(state);
   }
 }
-export function DetailPanel({ session, projectName, pending, onAction }: Props) {
+export function DetailPanel({ session, projectName, pending, onAction, onFork }: Props) {
   const { t, locale, number } = useLocale();
   const { state, retry } = useDetail(session.id);
   const data = state.status === "ready" ? state.data.session : session;
@@ -114,6 +116,12 @@ export function DetailPanel({ session, projectName, pending, onAction }: Props) 
             <SquareArrowOutUpRight aria-hidden="true" />
             {t("openWindow")}
           </button>
+          {onFork && (
+            <button type="button" disabled={pending} onClick={onFork}>
+              <GitFork aria-hidden="true" />
+              {t("forkSession")}
+            </button>
+          )}
           <button
             type="button"
             className="icon-button"

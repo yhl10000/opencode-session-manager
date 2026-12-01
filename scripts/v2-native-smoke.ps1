@@ -122,6 +122,7 @@ try {
     $info = $template | ConvertTo-Json -Depth 30 | ConvertFrom-Json -AsHashtable
     $info.id = 'ses_native' + [Guid]::NewGuid().ToString('N')
     $info.title = 'Synthetic V2 nonempty fork source'
+    $boundaryMessage = 'msg_native' + [Guid]::NewGuid().ToString('N')
     $source = (Send-Api POST '/api/experimental/session/import' @{
         info = $info
         messages = @(@{
@@ -129,12 +130,23 @@ try {
             type = 'user'
             time = @{ created = $info.time.created }
             text = 'Synthetic fork contract probe'
+        }, @{
+            id = $boundaryMessage
+            type = 'user'
+            time = @{ created = $info.time.created + 1 }
+            text = 'Synthetic excluded boundary'
         })
         location = @{ directory = $workspace2 }
     }).data
     $null = Send-Api DELETE ('/api/session/' + $template.id)
     $fork = (Send-Api POST ('/api/session/' + $source.id + '/fork') @{}).data
     if ($fork.id -eq $source.id) { throw 'Fork probe returned source ID' }
+    $boundedFork = (Send-Api POST ('/api/session/' + $source.id + '/fork') @{ before = $boundaryMessage }).data
+    $boundedMessages = (Send-Api GET ('/api/session/' + $boundedFork.id + '/message?type=user')).data
+    $fullMessages = (Send-Api GET ('/api/session/' + $fork.id + '/message?type=user')).data
+    if (@($boundedMessages).Count -ne 1 -or $boundedMessages[0].text -ne 'Synthetic fork contract probe' -or
+        @($fullMessages).Count -ne 2) { throw 'Fork did not preserve the requested history boundary' }
+    $null = Send-Api DELETE ('/api/session/' + $boundedFork.id)
     $forkParent = $fork.PSObject.Properties['parentID']
     $parentPointsToSource = $null -ne $forkParent -and $forkParent.Value -eq $source.id
     $forkParentID = if ($null -ne $forkParent) { [string]$forkParent.Value } else { '<absent>' }

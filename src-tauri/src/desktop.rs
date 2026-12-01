@@ -1,6 +1,6 @@
 use crate::{
     discovery::{BackendState, executable},
-    dto::{Catalog, DeleteResult, LaunchMode, SessionDetail},
+    dto::{Catalog, DeleteResult, ForkPoints, ForkResult, LaunchMode, SessionDetail},
     launcher,
     monitor_http::{EndpointInput, Monitor, Update},
     mutation::ExitDecision,
@@ -103,6 +103,8 @@ pub fn run() -> std::result::Result<(), tauri::Error> {
             monitor_stop,
             get_catalog,
             get_session_detail,
+            get_fork_points,
+            fork_session,
             launch_session,
             launch_new_session,
             open_directory,
@@ -162,6 +164,39 @@ async fn rename_session(
         state.mutations.execute(|| {
             let discovery = state.discovery()?;
             crate::rename::rename(&discovery, &session_id, &title)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn get_fork_points(
+    session_id: String,
+    before_seq: Option<i64>,
+    query: String,
+    state: State<'_, Arc<BackendState>>,
+) -> std::result::Result<ForkPoints, String> {
+    let state = Arc::clone(state.inner());
+    blocking(move || {
+        state
+            .discovery()?
+            .repository
+            .fork_points(&session_id, before_seq, &query)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn fork_session(
+    session_id: String,
+    before_message_id: Option<String>,
+    state: State<'_, Arc<BackendState>>,
+) -> std::result::Result<ForkResult, String> {
+    let state = Arc::clone(state.inner());
+    blocking(move || {
+        state.mutations.execute(|| {
+            let discovery = state.discovery()?;
+            crate::fork::fork(&discovery, &session_id, before_message_id.as_deref())
         })
     })
     .await

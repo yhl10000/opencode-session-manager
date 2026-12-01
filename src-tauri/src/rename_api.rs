@@ -4,7 +4,8 @@ use crate::{
     rename_process::Credentials,
 };
 use reqwest::{Method, blocking::Client, redirect::Policy};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::{Value, json};
 use std::{
     net::{IpAddr, Ipv4Addr},
     path::Path,
@@ -41,11 +42,6 @@ struct ApiSession {
 #[derive(Deserialize)]
 struct ApiPath {
     directory: String,
-}
-
-#[derive(Serialize)]
-struct UpdateTitle<'a> {
-    title: &'a str,
 }
 
 pub(crate) fn parse_endpoint(line: &str) -> Result<reqwest::Url> {
@@ -94,9 +90,9 @@ impl RenameApi {
         &self,
         method: Method,
         path: &str,
-        title: Option<&str>,
+        body: Option<&Value>,
     ) -> Result<T> {
-        let response = self.send(method, path, title)?;
+        let response = self.send(method, path, body)?;
         let bytes = std::io::Read::take(response, 65537);
         serde_json::from_reader(bytes)
             .map_err(|_| BackendError::Rename("Invalid or oversized loopback API response".into()))
@@ -106,7 +102,7 @@ impl RenameApi {
         &self,
         method: Method,
         path: &str,
-        title: Option<&str>,
+        body: Option<&Value>,
     ) -> Result<reqwest::blocking::Response> {
         let mut url = self
             .base
@@ -124,8 +120,8 @@ impl RenameApi {
             .client
             .request(method, url)
             .basic_auth(&self.credentials.username, Some(&self.credentials.password));
-        if let Some(title) = title {
-            request = request.json(&UpdateTitle { title });
+        if let Some(body) = body {
+            request = request.json(body);
         }
         let response = request.send().map_err(|_| {
             BackendError::Rename(
@@ -189,15 +185,16 @@ impl RenameApi {
             || remote.title != session.title
         {
             return Err(BackendError::Rename(
-                "Server session differs from catalog; refresh before renaming".into(),
+                "Server session differs from catalog; refresh before retrying".into(),
             ));
         }
         Ok(())
     }
 
     pub fn update(&self, id: &str, title: &str) -> Result<()> {
+        let body = json!({"title":title});
         if self.v2 {
-            let response = self.send(Method::PATCH, &format!("/api/session/{id}"), Some(title))?;
+            let response = self.send(Method::PATCH, &format!("/api/session/{id}"), Some(&body))?;
             if response.status() != reqwest::StatusCode::NO_CONTENT {
                 return Err(BackendError::Rename(
                     "Unexpected session update status; refresh before retrying".into(),
@@ -207,12 +204,43 @@ impl RenameApi {
             return Ok(());
         }
         let remote: ApiSession =
-            self.request(Method::PATCH, &format!("/session/{id}"), Some(title))?;
+            self.request(Method::PATCH, &format!("/session/{id}"), Some(&body))?;
         if remote.id != id || remote.title != title {
             return Err(BackendError::Rename(
                 "OpenCode did not acknowledge the requested title; refresh before retrying".into(),
             ));
         }
         Ok(())
+    }
+
+    pub fn fork(&self, id: &str, before: Option<&str>) -> Result<String> {
+        #[derive(Deserialize)]
+        struct Source {
+            #[serde(rename = "sessionID")]
+            session_id: String,
+        }
+        #[derive(Deserialize)]
+        struct Forked {
+            id: String,
+            fork: Source,
+        }
+        #[derive(Deserialize)]
+        struct Envelope {
+            data: Forked,
+        }
+        let body = before.map_or_else(|| json!({}), |message| json!({"before":message}));
+        let response: Envelope = self.request(
+            Method::POST,
+            &format!("/api/session/{id}/fork"),
+            Some(&body),
+        )?;
+        let forked = response.data;
+        if forked.id == id
+            || forked.fork.session_id != id
+            || crate::launcher::validate_session_id(&forked.id).is_err()
+        {
+            return Err(BackendError::Fork("OpenCode did not acknowledge a fork of the selected session; refresh before retrying".into()));
+        }
+        Ok(forked.id)
     }
 }

@@ -1,5 +1,5 @@
 use crate::{
-    dto::{Catalog, SessionDetail, SessionSummary},
+    dto::{Catalog, ForkPoints, PreviewMessage, SessionDetail, SessionSummary},
     error::{BackendError, Result},
     grouping::group_directories,
     preview,
@@ -105,6 +105,73 @@ impl Repository {
             preview,
             preview_truncated,
         })
+    }
+
+    fn fork_connection(&self) -> Result<Connection> {
+        let db = self.connect()?;
+        if !crate::discovery::is_v2(&self.version) || !uses_v2(&db)? {
+            return Err(BackendError::Fork("Forking requires OpenCode V2".into()));
+        }
+        Ok(db)
+    }
+
+    pub fn fork_points(
+        &self,
+        id: &str,
+        before_seq: Option<i64>,
+        search: &str,
+    ) -> Result<ForkPoints> {
+        crate::launcher::validate_session_id(id)?;
+        let db = self.fork_connection()?;
+        let session_exists: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM session_v2 WHERE id=?1)",
+            [id],
+            |row| row.get(0),
+        )?;
+        if !session_exists {
+            return Err(BackendError::MissingSession(id.into()));
+        }
+        let search: String = search.trim().chars().take(200).collect();
+        let mut query = db.prepare(
+            "WITH candidates AS (
+                 SELECT id,time_created,seq,CASE WHEN json_valid(data) THEN json_extract(data,'$.text') END AS body
+                 FROM session_message WHERE session_id=?1 AND type='user' AND (?2 IS NULL OR seq<?2)
+             )
+             SELECT id,time_created,seq,substr(body,max(1,instr(lower(body),lower(?3))-48),240)
+             FROM candidates WHERE typeof(body)='text' AND trim(body,char(9,10,13,32))<>''
+             AND (?3='' OR instr(lower(body),lower(?3))>0)
+             ORDER BY seq DESC LIMIT 26",
+        )?;
+        let mut rows = query
+            .query_map(rusqlite::params![id, before_seq, search], |row| {
+                Ok((
+                    row.get::<_, i64>(2)?,
+                    PreviewMessage {
+                        id: row.get(0)?,
+                        role: "user".into(),
+                        created_at: row.get(1)?,
+                        text: row.get(3)?,
+                    },
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let next_before_seq = if rows.len() > 25 {
+            rows.pop();
+            rows.last().map(|(seq, _)| *seq)
+        } else {
+            None
+        };
+        Ok(ForkPoints {
+            messages: rows.into_iter().map(|(_, message)| message).collect(),
+            next_before_seq,
+        })
+    }
+
+    pub(crate) fn fork_boundary_exists(&self, id: &str, message: &str) -> Result<bool> {
+        Ok(self.fork_connection()?.query_row(
+            "SELECT EXISTS(SELECT 1 FROM session_message WHERE session_id=?1 AND id=?2 AND type='user')",
+            [id, message], |row| row.get(0),
+        )?)
     }
 
     pub fn session(&self, id: &str) -> Result<SessionSummary> {

@@ -31,22 +31,31 @@ export const catalogSchema = z
     sessions: z.array(sessionSchema).readonly(),
   })
   .readonly();
+export const previewMessageSchema = z
+  .object({
+    id: z.string(),
+    role: z.string(),
+    text: z.string(),
+    createdAt: z.number().finite(),
+  })
+  .readonly();
 export const detailSchema = z
   .object({
     session: sessionSchema,
-    preview: z
-      .array(
-        z
-          .object({
-            id: z.string(),
-            role: z.string(),
-            text: z.string(),
-            createdAt: z.number().finite(),
-          })
-          .readonly(),
-      )
-      .readonly(),
+    preview: z.array(previewMessageSchema).readonly(),
     previewTruncated: z.boolean(),
+  })
+  .readonly();
+export const forkPointsSchema = z
+  .object({
+    messages: z.array(previewMessageSchema).readonly(),
+    nextBeforeSeq: z.number().int().nullable(),
+  })
+  .readonly();
+export const forkResultSchema = z
+  .object({
+    catalog: catalogSchema,
+    sessionId: z.string(),
   })
   .readonly();
 
@@ -61,13 +70,19 @@ export const deleteResultSchema = z
   })
   .readonly();
 export type SessionDetail = z.infer<typeof detailSchema>;
-export type PreviewMessage = SessionDetail["preview"][number];
+export type PreviewMessage = z.infer<typeof previewMessageSchema>;
+export type ForkPoints = z.infer<typeof forkPointsSchema>;
+export type ForkResult = z.infer<typeof forkResultSchema>;
 export type SortOrder = "activity" | "name";
 export type LaunchMode = "tab" | "window";
 export type Resource<T> =
   | { readonly status: "loading" }
   | { readonly status: "error"; readonly error: UiMessage }
   | { readonly status: "ready"; readonly data: T };
+
+export function isV2OpenCodeVersion(version: string): boolean {
+  return /^(?:opencode\s+)?v?2(?:\.\d+)+(?:[-+].*)?$/i.test(version.trim());
+}
 
 export function assertNever(value: never): never {
   throw new TypeError(`Unexpected variant: ${String(value)}`);

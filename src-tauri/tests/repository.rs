@@ -69,6 +69,44 @@ fn v2_detail_reads_message_type_seq_and_text_parts_by_ordinal() {
 }
 
 #[test]
+fn v2_fork_points_page_by_sequence_without_returning_shell_output() {
+    let (_temp, repo) = v2_fixture(false).unwrap();
+    let db = Connection::open(repo.database_path()).unwrap();
+    let long_text = serde_json::json!({"text":"中".repeat(400)}).to_string();
+    for seq in 4..=36 {
+        db.execute(
+            "INSERT INTO session_message VALUES (?1,'ses_v2','user',?2,?2,?2,?3)",
+            rusqlite::params![format!("msg_candidate_{seq}"), seq, long_text],
+        )
+        .unwrap();
+    }
+    db.execute("INSERT INTO session_message VALUES ('msg_shell','ses_v2','shell',37,37,37,'{\"output\":\"private fixture\"}')", []).unwrap();
+    db.execute("INSERT INTO session_message VALUES ('msg_thought','ses_v2','assistant',38,38,38,'{}'),('msg_empty','ses_v2','user',39,39,39,'{\"text\":\"  \"}')", []).unwrap();
+    let first = repo.fork_points("ses_v2", None, "").unwrap();
+    assert_eq!(first.messages.len(), 25);
+    assert_eq!(first.messages[0].id, "msg_candidate_36");
+    assert_eq!(first.messages[0].text.chars().count(), 240);
+    let next = repo
+        .fork_points("ses_v2", first.next_before_seq, "")
+        .unwrap();
+    assert_eq!(next.messages[0].id, "msg_candidate_11");
+    assert_eq!(next.messages.last().unwrap().id, "msg_user");
+    assert_eq!(next.next_before_seq, None);
+    assert!(next.messages.iter().all(|message| message.role == "user"));
+    let found = repo.fork_points("ses_v2", None, " QuEsTiOn ").unwrap();
+    assert_eq!(found.messages.len(), 1);
+    assert_eq!(found.messages[0].id, "msg_user");
+    assert_eq!(found.messages[0].text, "question");
+    assert!(
+        repo.fork_points("ses_v2", None, "%")
+            .unwrap()
+            .messages
+            .is_empty()
+    );
+    assert!(repo.fork_points("ses_missing", None, "").is_err());
+}
+
+#[test]
 fn empty_v2_never_falls_back_to_legacy_sessions() {
     let (_temp, repo) = v2_fixture(true).unwrap();
     Connection::open(repo.database_path())

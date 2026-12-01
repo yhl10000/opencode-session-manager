@@ -59,7 +59,7 @@ fn patch_authenticates_and_encodes_directory_and_title() {
         .request(
             Method::PATCH,
             "/session/ses_test",
-            Some("中文 \"quote\" & title"),
+            Some(&json!({"title":"中文 \"quote\" & title"})),
         )
         .unwrap();
     assert_eq!(result, serde_json::json!({}));
@@ -82,8 +82,11 @@ fn redirects_are_rejected_without_following_or_leaking_credentials() {
     let (api, _requests, worker) = fake(
         "HTTP/1.1 302 Found\r\nLocation: http://192.0.2.1/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
     );
-    let result: Result<serde_json::Value> =
-        api.request(Method::PATCH, "/session/ses_test", Some("title"));
+    let result: Result<serde_json::Value> = api.request(
+        Method::PATCH,
+        "/session/ses_test",
+        Some(&json!({"title":"title"})),
+    );
     assert!(result.unwrap_err().to_string().contains("302"));
     worker.join().unwrap();
 }
@@ -160,6 +163,29 @@ fn update_accepts_official_project_id_field_and_unicode_title() {
     let (api, _requests, worker) = fake(response);
     assert!(api.update("ses_test", "改名").is_ok());
     worker.join().unwrap();
+}
+
+#[test]
+fn v2_fork_posts_the_exact_boundary_or_full_history() {
+    let response_body = r#"{"data":{"id":"ses_new","fork":{"sessionID":"ses_test"}}}"#;
+    for (before, expected) in [
+        (None, serde_json::json!({})),
+        (Some("msg_pick"), serde_json::json!({"before":"msg_pick"})),
+    ] {
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}",
+            response_body.len()
+        );
+        let (mut api, requests, worker) = fake(response);
+        api.v2 = true;
+        assert_eq!(api.fork("ses_test", before).unwrap(), "ses_new");
+        let request = requests.recv().unwrap();
+        assert!(request.starts_with("POST /api/session/ses_test/fork?location%5Bdirectory%5D="));
+        let sent: serde_json::Value =
+            serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(sent, expected);
+        worker.join().unwrap();
+    }
 }
 
 #[test]

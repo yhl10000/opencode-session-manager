@@ -52,6 +52,20 @@ pub struct PreviewMessage {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ForkPoints {
+    pub messages: Vec<PreviewMessage>,
+    pub next_before_seq: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForkResult {
+    pub catalog: Catalog,
+    pub session_id: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionDetail {
     pub session: SessionSummary,
     pub preview: Vec<PreviewMessage>,
