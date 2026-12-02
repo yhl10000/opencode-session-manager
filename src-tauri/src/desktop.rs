@@ -36,8 +36,12 @@ async fn set_active_overlay(
     monitor: State<'_, Monitor>,
 ) -> std::result::Result<(), String> {
     if enabled {
+        monitor.set_overlay_tracking(true)?;
         let snapshot = monitor.overlay_snapshot()?;
-        active_overlay_window::show(&app, &snapshot).map_err(|error| error.to_string())
+        active_overlay_window::show(&app, &snapshot).map_err(|error| {
+            let _ = monitor.set_overlay_tracking(false);
+            error.to_string()
+        })
     } else {
         active_overlay_close(app).await
     }
@@ -53,6 +57,18 @@ fn active_overlay_snapshot(
 #[tauri::command]
 async fn active_overlay_close(app: AppHandle) -> std::result::Result<(), String> {
     active_overlay_window::close(&app).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn active_overlay_dismiss(
+    instance_id: String,
+    session_id: String,
+    app: AppHandle,
+    monitor: State<'_, Monitor>,
+) -> std::result::Result<(), String> {
+    let snapshot = monitor.dismiss_overlay_row(&instance_id, &session_id)?;
+    active_overlay_window::publish(&app, &snapshot);
+    Ok(())
 }
 
 #[tauri::command]
@@ -103,7 +119,7 @@ async fn active_overlay_select(
         .iter()
         .any(|row| row.instance_id == instance_id && row.session_id == session_id)
     {
-        return Err("The session is no longer active".into());
+        return Err("The session is no longer in the activity overlay".into());
     }
     active_overlay_window::select(&app, &instance_id, &session_id)
         .map_err(|error| error.to_string())
@@ -187,6 +203,7 @@ fn restrict_overlay(
                 "active_overlay_snapshot"
                     | "active_overlay_close"
                     | "active_overlay_select"
+                    | "active_overlay_dismiss"
                     | "active_overlay_appearance"
                     | "active_overlay_begin_resize"
             )
@@ -220,6 +237,7 @@ pub fn run() -> std::result::Result<(), tauri::Error> {
             set_active_overlay,
             active_overlay_snapshot,
             active_overlay_close,
+            active_overlay_dismiss,
             active_overlay_select,
             active_overlay_appearance,
             set_active_overlay_appearance,
@@ -247,6 +265,7 @@ pub fn run() -> std::result::Result<(), tauri::Error> {
                     .observe_resize(size.width, size.height);
             }
             (active_overlay_window::LABEL, WindowEvent::Destroyed) => {
+                let _ = window.state::<Monitor>().set_overlay_tracking(false);
                 let _ = window
                     .app_handle()
                     .emit_to("main", "active-overlay:closed", ());

@@ -7,10 +7,11 @@ const activeOverlayRowSchema = z.object({
   sessionId: z.string(),
   title: z.string(),
   worktree: z.string(),
-  status: z.enum(["running", "retry"]),
+  status: z.enum(["running", "retry", "completed", "failed", "interrupted", "stopped", "unknown"]),
   shellRunning: z.boolean(),
   activeChildren: z.number().int().nonnegative(),
   tool: z.string().nullable().default(null),
+  removable: z.boolean().default(false),
 });
 
 export const activeOverlaySnapshotSchema = z.object({
@@ -56,6 +57,13 @@ export async function selectActiveOverlaySession(
   sessionId: string,
 ): Promise<void> {
   await invoke<void>("active_overlay_select", { instanceId, sessionId });
+}
+
+export async function dismissActiveOverlaySession(
+  instanceId: string,
+  sessionId: string,
+): Promise<void> {
+  await invoke<void>("active_overlay_dismiss", { instanceId, sessionId });
 }
 
 export async function getActiveOverlayAppearance(): Promise<ActiveOverlayAppearance> {

@@ -14,6 +14,10 @@ pub(crate) struct OverlayRow {
     active_children: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     tool: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    removable: Option<bool>,
+    #[serde(skip)]
+    execution_end: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -32,18 +36,64 @@ struct OverlayInstance {
     rows: Vec<OverlayRow>,
 }
 
+struct TrackedRow {
+    row: OverlayRow,
+    baseline_end: Option<u64>,
+}
+
 #[derive(Default)]
 pub(crate) struct OverlayCache {
     generation: Option<u32>,
     revision: u64,
     instances: BTreeMap<String, OverlayInstance>,
+    retained: BTreeMap<String, BTreeMap<String, TrackedRow>>,
+    tracking: bool,
 }
 
 impl OverlayCache {
     pub fn reset(&mut self, generation: Option<u32>) {
         self.generation = generation;
         self.instances.clear();
+        for row in self
+            .retained
+            .values_mut()
+            .flat_map(|rows| rows.values_mut())
+        {
+            if row.row.removable != Some(true) {
+                settle_row(&mut row.row, "unknown");
+            }
+        }
         self.revision += 1;
+    }
+
+    pub fn set_tracking(&mut self, tracking: bool) {
+        self.tracking = tracking;
+        if tracking {
+            for (id, instance) in &self.instances {
+                let tracked = self.retained.entry(id.clone()).or_default();
+                for row in &instance.rows {
+                    remember_active(tracked, row, true);
+                }
+            }
+        }
+    }
+
+    pub fn dismiss(&mut self, instance_id: &str, session_id: &str) -> bool {
+        let Some(rows) = self.retained.get_mut(instance_id) else {
+            return false;
+        };
+        if rows
+            .get(session_id)
+            .is_none_or(|row| row.row.removable != Some(true))
+        {
+            return false;
+        }
+        rows.remove(session_id);
+        if rows.is_empty() {
+            self.retained.remove(instance_id);
+        }
+        self.revision += 1;
+        true
     }
 
     pub fn update(
@@ -61,8 +111,49 @@ impl OverlayCache {
         } else {
             Vec::new()
         };
+        let mut history_changed = false;
+        if self.tracking || self.retained.contains_key(instance_id) {
+            let tracked = self.retained.entry(instance_id.into()).or_default();
+            for row in &rows {
+                history_changed |= remember_active(tracked, row, self.tracking);
+            }
+            let active_ids: BTreeSet<_> = rows.iter().map(|row| row.session_id.as_str()).collect();
+            let known: BTreeMap<_, _> = if state == State::Online {
+                sessions
+                    .iter()
+                    .map(|session| (session.id.as_str(), session))
+                    .collect()
+            } else {
+                BTreeMap::new()
+            };
+            for tracked in tracked.values_mut() {
+                if tracked.row.removable == Some(true)
+                    || active_ids.contains(tracked.row.session_id.as_str())
+                {
+                    continue;
+                }
+                let status =
+                    known
+                        .get(tracked.row.session_id.as_str())
+                        .map_or("unknown", |session| {
+                            if let Some((id, status)) = session.observed_execution_end
+                                && Some(id) != tracked.baseline_end
+                            {
+                                status
+                            } else if session.status == "idle" {
+                                "stopped"
+                            } else {
+                                "unknown"
+                            }
+                        });
+                if tracked.row.status != status {
+                    settle_row(&mut tracked.row, status);
+                    history_changed = true;
+                }
+            }
+        }
         let instance = OverlayInstance { state, rows };
-        if self.instances.get(instance_id) == Some(&instance) {
+        if !history_changed && self.instances.get(instance_id) == Some(&instance) {
             return false;
         }
         self.instances.insert(instance_id.to_owned(), instance);
@@ -85,8 +176,51 @@ impl OverlayCache {
             }
             result.rows.extend(instance.rows.iter().cloned());
         }
+        result.rows.extend(
+            self.retained
+                .values()
+                .flat_map(|rows| rows.values())
+                .filter(|tracked| !matches!(tracked.row.status, "running" | "retry"))
+                .map(|tracked| tracked.row.clone()),
+        );
         result
     }
+}
+
+fn remember_active(
+    tracked: &mut BTreeMap<String, TrackedRow>,
+    active: &OverlayRow,
+    add_new: bool,
+) -> bool {
+    if let Some(previous) = tracked.get_mut(&active.session_id) {
+        if previous.row == *active {
+            return false;
+        }
+        if previous.row.removable == Some(true) {
+            previous.baseline_end = active.execution_end;
+        }
+        previous.row = active.clone();
+        true
+    } else if add_new {
+        tracked.insert(
+            active.session_id.clone(),
+            TrackedRow {
+                row: active.clone(),
+                baseline_end: active.execution_end,
+            },
+        );
+        true
+    } else {
+        false
+    }
+}
+
+fn settle_row(row: &mut OverlayRow, status: &'static str) {
+    row.status = status;
+    row.removable = (status != "unknown").then_some(true);
+    row.shell_running = false;
+    row.active_children = 0;
+    row.tool = None;
 }
 
 fn rows_for_instance(instance_id: &str, sessions: &[Session]) -> Vec<OverlayRow> {
@@ -116,6 +250,8 @@ fn rows_for_instance(instance_id: &str, sessions: &[Session]) -> Vec<OverlayRow>
                     shell_running: false,
                     active_children: 0,
                     tool: None,
+                    removable: None,
+                    execution_end: root.observed_execution_end.map(|(id, _)| id),
                 },
                 0,
             )

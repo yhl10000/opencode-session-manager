@@ -5,12 +5,14 @@ use serde_json::Value;
 use std::{
     collections::BTreeMap,
     net::IpAddr,
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 const MAX_FRAME: usize = 1024 * 1024;
 const MAX_SHELLS_PER_SESSION: usize = 12;
 const MAX_SHELL_COMMAND_CHARS: usize = 320;
+static NEXT_EXECUTION_END: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) fn validated_url(value: &str) -> Option<Url> {
     let url = Url::parse(value).ok()?;
@@ -112,6 +114,8 @@ pub(crate) struct Session {
     shells: Vec<ShellCommand>,
     #[serde(skip)]
     tool_id: Option<String>,
+    #[serde(skip)]
+    pub(crate) observed_execution_end: Option<(u64, &'static str)>,
 }
 
 fn text(value: &Value) -> Option<String> {
@@ -151,6 +155,7 @@ impl Session {
             can_open: false,
             shells: Vec::new(),
             tool_id: None,
+            observed_execution_end: None,
         }
     }
 
@@ -222,6 +227,7 @@ impl InstanceData {
         for (id, session) in &mut self.sessions {
             if let Some(previous) = previous.remove(id) {
                 session.shells = previous.shells;
+                session.observed_execution_end = previous.observed_execution_end;
                 session.invalidate_running_shells();
             }
         }
@@ -321,6 +327,7 @@ impl InstanceData {
                 let mut created = Session::new(id, data);
                 created.status = existing.status;
                 created.outcome = existing.outcome.take();
+                created.observed_execution_end = existing.observed_execution_end;
                 created.shells = std::mem::take(&mut existing.shells);
                 *existing = created;
             }
@@ -376,6 +383,14 @@ impl InstanceData {
             | "session.execution.interrupted" => {
                 session.status = "idle";
                 session.outcome = kind.rsplit('.').next().map(str::to_owned);
+                session.observed_execution_end = Some((
+                    NEXT_EXECUTION_END.fetch_add(1, Ordering::Relaxed),
+                    match kind {
+                        "session.execution.succeeded" => "completed",
+                        "session.execution.failed" => "failed",
+                        _ => "interrupted",
+                    },
+                ));
                 session.clear_tool();
                 session.activity = Some("executionEnded");
             }

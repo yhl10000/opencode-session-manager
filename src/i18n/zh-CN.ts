@@ -198,6 +198,10 @@ export const chinese = {
   branchRetryCount: "{count} 个重试中",
   statusRunning: "运行中",
   statusIdle: "空闲",
+  statusCompleted: "已完成",
+  statusFailed: "已失败",
+  statusInterrupted: "已中断",
+  statusStopped: "已停止",
   statusUnknown: "未知",
   sortLatest: "最近活动",
   sortTitle: "标题",
@@ -258,5 +262,7 @@ export const chinese = {
   overlayBackgroundColor: "背景颜色",
   overlayFollowTheme: "跟随主题",
   resizeOverlay: "调整浮窗大小",
+  dismissOverlayRow: "从浮窗移除 {title}",
+  dismissOverlayRowHint: "从浮窗移除",
   overlayAppearanceError: "无法保存浮窗外观设置。",
 } satisfies Dictionary;

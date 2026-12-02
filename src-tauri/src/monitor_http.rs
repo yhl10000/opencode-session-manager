@@ -202,6 +202,29 @@ impl Monitor {
             .map(|cache| cache.snapshot())
             .map_err(|_| "Cannot access monitor overlay")
     }
+
+    pub fn set_overlay_tracking(&self, tracking: bool) -> Result<(), &'static str> {
+        self.overlay
+            .lock()
+            .map_err(|_| "Cannot access monitor overlay")?
+            .set_tracking(tracking);
+        Ok(())
+    }
+
+    pub fn dismiss_overlay_row(
+        &self,
+        instance_id: &str,
+        session_id: &str,
+    ) -> Result<OverlaySnapshot, &'static str> {
+        let mut overlay = self
+            .overlay
+            .lock()
+            .map_err(|_| "Cannot access monitor overlay")?;
+        if !overlay.dismiss(instance_id, session_id) {
+            return Err("Only ended overlay sessions can be removed");
+        }
+        Ok(overlay.snapshot())
+    }
 }
 
 fn registry_path() -> Option<PathBuf> {

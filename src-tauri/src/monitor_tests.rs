@@ -2,6 +2,52 @@ use crate::monitor::{FrameReader, InstanceData, State, validated_url};
 use serde_json::json;
 
 #[test]
+fn floating_retains_ended_work_and_hides_dismiss_when_it_reactivates() {
+    let mut data = InstanceData::default();
+    data.replace(
+        vec![json!({"id":"ses_job","title":"Synthetic job","outcome":"succeeded"})],
+        &json!({}),
+    );
+    let mut cache = crate::active_overlay::OverlayCache::default();
+    cache.reset(Some(4));
+    cache.set_tracking(true);
+    for (event, status, removable) in [
+        ("session.execution.started", "running", false),
+        ("session.execution.succeeded", "completed", true),
+        ("session.execution.started", "running", false),
+        ("session.idle", "stopped", true),
+    ] {
+        assert!(data.apply(&json!({"type":event,"data":{"sessionID":"ses_job"}})));
+        assert!(cache.update(4, "demo", State::Online, &data.view(State::Online, false)));
+        let snapshot = json!(cache.snapshot());
+        assert_eq!(snapshot["rows"][0]["status"], status);
+        assert_eq!(
+            snapshot["rows"][0]["removable"].as_bool().unwrap_or(false),
+            removable
+        );
+        if !removable {
+            assert!(!cache.dismiss("demo", "ses_job"));
+        }
+    }
+    assert!(cache.dismiss("demo", "ses_job"));
+    assert_eq!(json!(cache.snapshot())["rows"], json!([]));
+    assert!(
+        data.apply(&json!({"type":"session.execution.started","data":{"sessionID":"ses_job"}}))
+    );
+    assert!(cache.update(4, "demo", State::Online, &data.view(State::Online, false)));
+    assert_eq!(json!(cache.snapshot())["rows"][0]["status"], "running");
+    assert!(cache.update(
+        4,
+        "demo",
+        State::Disconnected,
+        &data.view(State::Disconnected, false)
+    ));
+    let offline = json!(cache.snapshot());
+    assert_eq!(offline["rows"][0]["status"], "unknown");
+    assert!(!cache.dismiss("demo", "ses_job"));
+}
+
+#[test]
 fn floating_snapshot_shows_only_the_current_tool_name_and_clears_it_after_the_call() {
     let mut data = InstanceData::default();
     data.replace(

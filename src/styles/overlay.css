@@ -169,36 +169,58 @@ html.overlay-mode #root {
   min-width: 0;
   flex-shrink: 0;
 }
+.overlay-item {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  border: var(--line) solid transparent;
+  border-left-width: 3px;
+  border-radius: var(--r2);
+  background: var(--overlay-row-bg, color-mix(in srgb, var(--panel) 88%, transparent));
+}
+.overlay-item.running {
+  border-color: color-mix(in srgb, var(--monitor-running-ink) 52%, transparent);
+  border-left-color: var(--monitor-running-ink);
+  box-shadow: 0 0 10px var(--monitor-running-glow);
+}
+.overlay-item.retry {
+  border-color: color-mix(in srgb, var(--warning) 56%, transparent);
+  border-left-color: var(--warning);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--warning) 22%, transparent);
+}
+.overlay-item.ended {
+  border-color: var(--overlay-border, color-mix(in srgb, var(--border) 68%, transparent));
+  border-left-color: var(--overlay-fg-muted, var(--muted));
+  opacity: 0.88;
+}
 .overlay-row {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: var(--s1);
   padding: var(--s2) var(--s3);
-  border: var(--line) solid transparent;
-  border-left-width: 3px;
+  border: 0;
   border-radius: var(--r2);
-  background: var(--overlay-row-bg, color-mix(in srgb, var(--panel) 88%, transparent));
+  background: transparent;
   color: var(--overlay-fg, var(--text));
   box-shadow: none;
   text-align: left;
 }
-.overlay-row.running {
-  border-color: color-mix(in srgb, var(--monitor-running-ink) 52%, transparent);
-  border-left-color: var(--monitor-running-ink);
-  background: var(
-    --overlay-row-bg,
-    color-mix(in srgb, var(--monitor-running-ink) 12%, var(--panel))
-  );
-  box-shadow: 0 0 10px var(--monitor-running-glow);
+.overlay-dismiss {
+  align-self: center;
+  width: 26px;
+  min-width: 26px;
+  min-height: 26px;
+  margin-right: var(--s1);
+  padding: 0;
+  color: var(--overlay-fg-muted, var(--secondary));
 }
-.overlay-row.retry {
-  border-color: color-mix(in srgb, var(--warning) 56%, transparent);
-  border-left-color: var(--warning);
-  background: var(--overlay-row-bg, color-mix(in srgb, var(--warning) 10%, var(--panel)));
-  box-shadow: 0 0 8px color-mix(in srgb, var(--warning) 22%, transparent);
+.overlay-item .overlay-dismiss > svg {
+  width: 14px;
+  height: 14px;
 }
 .overlay-row-main {
   display: flex;
@@ -249,6 +271,36 @@ html.overlay-mode #root {
 .overlay-custom .overlay-row-badges .live-badge.status-retry {
   border-color: #e8cd98;
   color: #e8cd98;
+}
+.overlay-row-badges .live-badge.status-completed {
+  border-color: color-mix(in srgb, var(--success) 42%, transparent);
+  background: var(--overlay-badge-bg, var(--inset));
+  color: var(--success);
+}
+.overlay-custom .overlay-row-badges .live-badge.status-completed {
+  border-color: #9ce0be;
+  color: #9ce0be;
+}
+.overlay-row-badges .live-badge.status-failed {
+  border-color: color-mix(in srgb, var(--error) 46%, transparent);
+  background: var(--overlay-badge-bg, var(--inset));
+  color: var(--error);
+}
+.overlay-custom .overlay-row-badges .live-badge.status-failed {
+  border-color: #ffb4ac;
+  color: #ffb4ac;
+}
+.overlay-row-badges .live-badge.status-interrupted,
+.overlay-row-badges .live-badge.status-stopped,
+.overlay-row-badges .live-badge.status-unknown {
+  border-color: var(--overlay-border, var(--subtle));
+  background: var(--overlay-badge-bg, var(--inset));
+  color: var(--muted);
+}
+.overlay-custom .overlay-row-badges .live-badge.status-interrupted,
+.overlay-custom .overlay-row-badges .live-badge.status-stopped,
+.overlay-custom .overlay-row-badges .live-badge.status-unknown {
+  color: #bec8d0;
 }
 .overlay-custom .overlay-row-badges .shell-running-badge {
   border-color: #d3a6ff;

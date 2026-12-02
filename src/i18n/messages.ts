@@ -209,6 +209,10 @@ export const english = {
   branchRetryCount: "{count} retrying",
   statusRunning: "Running",
   statusIdle: "Idle",
+  statusCompleted: "Completed",
+  statusFailed: "Failed",
+  statusInterrupted: "Interrupted",
+  statusStopped: "Stopped",
   statusUnknown: "Unknown",
   sortLatest: "Latest activity",
   sortTitle: "Title",
@@ -269,6 +273,8 @@ export const english = {
   overlayBackgroundColor: "Background color",
   overlayFollowTheme: "Follow theme",
   resizeOverlay: "Resize desktop overlay",
+  dismissOverlayRow: "Remove {title} from overlay",
+  dismissOverlayRowHint: "Remove from overlay",
   overlayAppearanceError: "Could not save overlay appearance.",
 } as const;
 

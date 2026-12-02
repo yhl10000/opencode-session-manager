@@ -31,6 +31,7 @@ const overlay = vi.hoisted(() => ({
   getSnapshot: vi.fn(),
   close: vi.fn(),
   select: vi.fn(),
+  dismiss: vi.fn(),
   getAppearance: vi.fn(),
   setAppearance: vi.fn(),
   beginResize: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock("./lib/overlayApi", () => ({
   getActiveOverlaySnapshot: overlay.getSnapshot,
   closeActiveOverlay: overlay.close,
   selectActiveOverlaySession: overlay.select,
+  dismissActiveOverlaySession: overlay.dismiss,
   getActiveOverlayAppearance: overlay.getAppearance,
   setActiveOverlayAppearance: overlay.setAppearance,
   beginActiveOverlayResize: overlay.beginResize,
@@ -96,6 +98,7 @@ beforeEach(() => {
   });
   overlay.close.mockReset().mockResolvedValue(undefined);
   overlay.select.mockReset().mockResolvedValue(undefined);
+  overlay.dismiss.mockReset().mockResolvedValue(undefined);
   overlay.getAppearance.mockReset().mockResolvedValue({ opacity: 84, color: null });
   overlay.setAppearance.mockReset().mockResolvedValue(undefined);
   overlay.beginResize.mockReset().mockResolvedValue(undefined);
@@ -363,4 +366,134 @@ it("shows the active tool badge in overlay rows and clears it when removed", asy
     }
   });
   expect(within(row).queryByText("execute")).not.toBeInTheDocument();
+});
+
+it("shows remove only for removable ended rows, hides it on reactivation, and counts only active rows", async () => {
+  window.history.replaceState(null, "", "/?view=active-overlay");
+  overlay.getSnapshot.mockResolvedValue({
+    revision: 1,
+    rows: [
+      {
+        instanceId: "inst-1",
+        sessionId: "ses_cycle",
+        title: "Long task",
+        worktree: "Q:/repos/app",
+        status: "running",
+        shellRunning: false,
+        activeChildren: 0,
+        tool: null,
+        removable: false,
+      },
+      {
+        instanceId: "inst-2",
+        sessionId: "ses_unknown",
+        title: "Disconnected task",
+        worktree: "",
+        status: "unknown",
+        shellRunning: false,
+        activeChildren: 0,
+        tool: null,
+        removable: false,
+      },
+    ],
+    onlineInstances: 1,
+    connectingInstances: 0,
+    unavailableInstances: 1,
+  });
+
+  const user = userEvent.setup();
+  render(<App />);
+  expect(await screen.findByText("Long task")).toBeInTheDocument();
+  expect(screen.getByText("1 active")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Remove Long task from overlay" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Remove Disconnected task from overlay" }),
+  ).not.toBeInTheDocument();
+
+  await act(async () => {
+    for (const cb of overlay.updateListeners) {
+      cb({
+        revision: 2,
+        rows: [
+          {
+            instanceId: "inst-1",
+            sessionId: "ses_cycle",
+            title: "Long task",
+            worktree: "Q:/repos/app",
+            status: "completed",
+            shellRunning: false,
+            activeChildren: 0,
+            tool: null,
+            removable: true,
+          },
+        ],
+        onlineInstances: 1,
+        connectingInstances: 0,
+        unavailableInstances: 0,
+      });
+    }
+  });
+  expect(screen.getByText("0 active")).toBeInTheDocument();
+  expect(screen.getByText("Completed")).toBeInTheDocument();
+  const removeBtn = screen.getByRole("button", { name: "Remove Long task from overlay" });
+  const rowBtn = screen.getByRole("button", { name: /^Long task/ });
+  expect(rowBtn.contains(removeBtn)).toBe(false);
+
+  await act(async () => {
+    for (const cb of overlay.updateListeners) {
+      cb({
+        revision: 3,
+        rows: [
+          {
+            instanceId: "inst-1",
+            sessionId: "ses_cycle",
+            title: "Long task",
+            worktree: "Q:/repos/app",
+            status: "running",
+            shellRunning: false,
+            activeChildren: 0,
+            tool: "execute",
+            removable: false,
+          },
+        ],
+        onlineInstances: 1,
+        connectingInstances: 0,
+        unavailableInstances: 0,
+      });
+    }
+  });
+  expect(screen.getByText("1 active")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Remove Long task from overlay" }),
+  ).not.toBeInTheDocument();
+
+  await act(async () => {
+    for (const cb of overlay.updateListeners) {
+      cb({
+        revision: 4,
+        rows: [
+          {
+            instanceId: "inst-1",
+            sessionId: "ses_cycle",
+            title: "Long task",
+            worktree: "Q:/repos/app",
+            status: "failed",
+            shellRunning: false,
+            activeChildren: 0,
+            tool: null,
+            removable: true,
+          },
+        ],
+        onlineInstances: 1,
+        connectingInstances: 0,
+        unavailableInstances: 0,
+      });
+    }
+  });
+  expect(screen.getByText("Failed")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Remove Long task from overlay" }));
+  expect(overlay.dismiss).toHaveBeenCalledWith("inst-1", "ses_cycle");
+  expect(overlay.select).not.toHaveBeenCalled();
 });
