@@ -2,6 +2,41 @@ use crate::monitor::{FrameReader, InstanceData, State, validated_url};
 use serde_json::json;
 
 #[test]
+fn floating_snapshot_shows_only_the_current_tool_name_and_clears_it_after_the_call() {
+    let mut data = InstanceData::default();
+    data.replace(
+        vec![
+            json!({"id":"ses_parent"}),
+            json!({"id":"ses_child","parentID":"ses_parent"}),
+        ],
+        &json!({}),
+    );
+    let mut cache = crate::active_overlay::OverlayCache::default();
+    cache.reset(Some(3));
+    assert!(
+        data.apply(&json!({"type":"session.execution.started","data":{"sessionID":"ses_child"}}))
+    );
+    assert!(data.apply(&json!({"type":"session.tool.input.started","data":{"sessionID":"ses_child","id":"call_fixture","name":"execute"}})));
+    assert!(cache.update(3, "demo", State::Online, &data.view(State::Online, false)));
+    assert!(json!(cache.snapshot())["rows"][0]["tool"].is_null());
+    assert!(data.apply(&json!({"type":"session.tool.called","data":{
+        "sessionID":"ses_child","id":"call_fixture","input":{"command":"private fixture argument"}
+    }})));
+    assert!(cache.update(3, "demo", State::Online, &data.view(State::Online, false)));
+    let running = json!(cache.snapshot());
+    assert_eq!(running["rows"][0]["sessionId"], "ses_parent");
+    assert_eq!(running["rows"][0]["tool"], "execute");
+    assert!(!running.to_string().contains("private fixture argument"));
+    assert!(data.apply(&json!({"type":"session.tool.success","data":{
+        "sessionID":"ses_child","id":"call_fixture","content":[{"text":"private fixture output"}]
+    }})));
+    assert!(cache.update(3, "demo", State::Online, &data.view(State::Online, false)));
+    let finished = json!(cache.snapshot());
+    assert!(finished["rows"][0]["tool"].is_null());
+    assert!(!finished.to_string().contains("private fixture output"));
+}
+
+#[test]
 fn floating_preferences_survive_reopening_and_reject_invalid_appearance()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::active_overlay_preferences::{Appearance, OverlayBounds, OverlayPreferences};

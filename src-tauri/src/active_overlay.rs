@@ -12,6 +12,8 @@ pub(crate) struct OverlayRow {
     status: &'static str,
     shell_running: bool,
     active_children: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -92,7 +94,7 @@ fn rows_for_instance(instance_id: &str, sessions: &[Session]) -> Vec<OverlayRow>
         .iter()
         .map(|session| (session.id.as_str(), session))
         .collect();
-    let mut groups = BTreeMap::<&str, OverlayRow>::new();
+    let mut groups = BTreeMap::<&str, (OverlayRow, u64)>::new();
     for session in sessions {
         let shell_running = session.has_running_shell();
         let running = shell_running || matches!(session.status, "busy" | "running");
@@ -102,25 +104,35 @@ fn rows_for_instance(instance_id: &str, sessions: &[Session]) -> Vec<OverlayRow>
         let Some(root) = root_of(session, &index) else {
             continue;
         };
-        let row = groups.entry(&root.id).or_insert_with(|| {
+        let (row, tool_updated_at) = groups.entry(&root.id).or_insert_with(|| {
             let (title, worktree) = root.overlay_labels();
-            OverlayRow {
-                instance_id: instance_id.into(),
-                session_id: root.id.clone(),
-                title,
-                worktree,
-                status: "retry",
-                shell_running: false,
-                active_children: 0,
-            }
+            (
+                OverlayRow {
+                    instance_id: instance_id.into(),
+                    session_id: root.id.clone(),
+                    title,
+                    worktree,
+                    status: "retry",
+                    shell_running: false,
+                    active_children: 0,
+                    tool: None,
+                },
+                0,
+            )
         });
         if running {
             row.status = "running";
         }
         row.shell_running |= shell_running;
         row.active_children += usize::from(root.id != session.id);
+        if let Some((tool, updated_at)) = session.executing_tool()
+            && (row.tool.is_none() || updated_at > *tool_updated_at)
+        {
+            row.tool = Some(tool.to_owned());
+            *tool_updated_at = updated_at;
+        }
     }
-    groups.into_values().collect()
+    groups.into_values().map(|(row, _)| row).collect()
 }
 
 fn root_of<'a>(mut row: &'a Session, index: &BTreeMap<&str, &'a Session>) -> Option<&'a Session> {

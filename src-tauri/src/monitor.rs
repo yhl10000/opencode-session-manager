@@ -178,6 +178,15 @@ impl Session {
         )
     }
 
+    pub(crate) fn executing_tool(&self) -> Option<(&str, u64)> {
+        let name = self.tool.as_deref()?.trim();
+        (self.activity == Some("toolRunning")
+            && !name.is_empty()
+            && name.len() <= 128
+            && !name.chars().any(char::is_control))
+        .then_some((name, self.updated_at.unwrap_or(0)))
+    }
+
     fn record_shell(&mut self, shell: ShellCommand) {
         self.shells.retain(|entry| entry.id != shell.id);
         self.shells.insert(0, shell);

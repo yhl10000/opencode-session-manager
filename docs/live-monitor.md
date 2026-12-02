@@ -16,7 +16,7 @@ Click a count card to filter the tree without clearing your search. **Running** 
 
 ## Desktop overlay / 桌面浮窗
 
-Use the **Desktop overlay** switch in the main navigation to show an always-on-top window. It starts off each time the app launches. Only active root sessions appear; active child sessions contribute to their root's status and count, not separate rows. The overlay never receives command text, output, or credential data. Drag it by the header, select a row to go to its session in Live Monitor, or close it with the top-right button. It shares the main app's monitor even while the main window is minimized or showing Sessions. The overlay draws its adjustable translucent background without a separate Acrylic backplate.
+Use the **Desktop overlay** switch in the main navigation to show an always-on-top window. It starts off each time the app launches. Only active root sessions appear; active child sessions contribute to their root's status and count, not separate rows. The overlay shows the most recently observed running tool name in each branch, but never receives command text, arguments, output, or credential data. Drag it by the header, select a row to go to its session in Live Monitor, or close it with the top-right button. It shares the main app's monitor even while the main window is minimized or showing Sessions. The overlay draws its adjustable translucent background without a separate Acrylic backplate.
 
 主导航栏的「桌面浮窗」开关每次启动默认关闭。开启后只显示活动主会话；子会话的活动汇总到主会话，不单独列行。浮窗与主程序共用监控，切回「会话」页或最小化主窗口仍可使用。拖动标题栏可移动窗口，点会话回到实时监视，不会执行命令。
 

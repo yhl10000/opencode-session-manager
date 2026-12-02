@@ -314,3 +314,53 @@ it("picks readable light or dark overlay text contrast for custom grey and purpl
   });
   expect(shell?.style.getPropertyValue("--overlay-fg")).toBe("var(--text)");
 });
+
+it("shows the active tool badge in overlay rows and clears it when removed", async () => {
+  window.history.replaceState(null, "", "/?view=active-overlay");
+  overlay.getSnapshot.mockResolvedValue({
+    revision: 1,
+    rows: [
+      {
+        instanceId: "inst-1",
+        sessionId: "ses_tool_1",
+        title: "Run task",
+        worktree: "Q:/repos/app",
+        status: "running",
+        shellRunning: false,
+        activeChildren: 0,
+        tool: "execute",
+      },
+    ],
+    onlineInstances: 1,
+    connectingInstances: 0,
+    unavailableInstances: 0,
+  });
+
+  render(<App />);
+  const row = await screen.findByRole("button", { name: /Run task/ });
+  expect(within(row).getByText("execute")).toBeInTheDocument();
+
+  await act(async () => {
+    for (const cb of overlay.updateListeners) {
+      cb({
+        revision: 2,
+        rows: [
+          {
+            instanceId: "inst-1",
+            sessionId: "ses_tool_1",
+            title: "Run task",
+            worktree: "Q:/repos/app",
+            status: "running",
+            shellRunning: false,
+            activeChildren: 0,
+            tool: null,
+          },
+        ],
+        onlineInstances: 1,
+        connectingInstances: 0,
+        unavailableInstances: 0,
+      });
+    }
+  });
+  expect(within(row).queryByText("execute")).not.toBeInTheDocument();
+});

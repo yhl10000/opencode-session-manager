@@ -255,6 +255,15 @@ html.overlay-mode #root {
   background: var(--overlay-badge-bg);
   color: #d3a6ff;
 }
+.overlay-tool-badge {
+  border-color: color-mix(in srgb, var(--info) 45%, transparent);
+  background: var(--overlay-badge-bg, var(--inset));
+  color: var(--info);
+}
+.overlay-custom .overlay-tool-badge {
+  border-color: color-mix(in srgb, #97c8fa 65%, transparent);
+  color: #97c8fa;
+}
 .overlay-children-badge {
   border-color: var(--overlay-border, var(--subtle));
   background: var(--overlay-badge-bg, var(--inset));

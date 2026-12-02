@@ -10,6 +10,7 @@ const activeOverlayRowSchema = z.object({
   status: z.enum(["running", "retry"]),
   shellRunning: z.boolean(),
   activeChildren: z.number().int().nonnegative(),
+  tool: z.string().nullable().default(null),
 });
 
 export const activeOverlaySnapshotSchema = z.object({
@@ -33,8 +34,8 @@ export const activeOverlayAppearanceSchema = z.object({
     .nullable(),
 });
 
-export type ActiveOverlayRow = z.infer<typeof activeOverlayRowSchema>;
-export type ActiveOverlaySnapshot = z.infer<typeof activeOverlaySnapshotSchema>;
+export type ActiveOverlayRow = z.input<typeof activeOverlayRowSchema>;
+export type ActiveOverlaySnapshot = z.input<typeof activeOverlaySnapshotSchema>;
 export type ActiveOverlaySelection = z.infer<typeof activeOverlaySelectionSchema>;
 export type ActiveOverlayAppearance = z.infer<typeof activeOverlayAppearanceSchema>;
 

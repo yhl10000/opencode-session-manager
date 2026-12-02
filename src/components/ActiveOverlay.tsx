@@ -223,6 +223,9 @@ export function ActiveOverlay() {
                     {row.shellRunning && (
                       <span className="live-badge shell-running-badge">{t("shellRunning")}</span>
                     )}
+                    {row.tool && (
+                      <span className="live-badge overlay-tool-badge mono">{row.tool}</span>
+                    )}
                     {row.activeChildren > 0 && (
                       <span className="live-badge overlay-children-badge">
                         {t("overlayActiveChildren", { count: number(row.activeChildren) })}
