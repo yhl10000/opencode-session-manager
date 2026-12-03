@@ -264,6 +264,7 @@ export const english = {
   desktopOverlay: "Desktop overlay",
   closeOverlay: "Close desktop overlay",
   overlayActiveCount: "{count} active",
+  overlayCompletedHeading: "Completed ({count})",
   overlayActiveChildren: "+{count} sub",
   overlayEmpty: "No active sessions right now.",
   overlayDisconnected: "Monitor disconnected.",

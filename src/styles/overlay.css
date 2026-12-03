@@ -155,14 +155,22 @@ html.overlay-mode #root {
   padding: 0;
   color: var(--overlay-fg-muted, var(--secondary));
 }
+.overlay-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s2);
+  overflow-y: auto;
+  min-height: 0;
+}
 .overlay-list {
   display: flex;
   flex-direction: column;
   gap: var(--s1);
   margin: 0;
-  padding: var(--s2);
+  padding: 0;
   list-style: none;
-  overflow-y: auto;
   min-height: 0;
 }
 .overlay-list li {
@@ -192,6 +200,86 @@ html.overlay-mode #root {
   border-color: var(--overlay-border, color-mix(in srgb, var(--border) 68%, transparent));
   border-left-color: var(--overlay-fg-muted, var(--muted));
   opacity: 0.88;
+}
+.overlay-completed-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  min-width: 0;
+}
+.overlay-group-divider {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 2px;
+  color: var(--overlay-completed-heading, #6df2ba);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.overlay-group-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    var(--overlay-completed-divider, rgba(52, 232, 158, 0.55)),
+    transparent
+  );
+}
+.overlay-item.completed {
+  flex-direction: column;
+  border-color: var(--overlay-completed-border, rgba(52, 232, 158, 0.72));
+  border-left-width: var(--line);
+  background: var(--overlay-completed-bg, color-mix(in srgb, #16a86e 14%, var(--panel)));
+  overflow: hidden;
+  opacity: 1;
+}
+.overlay-completed-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  min-height: 26px;
+  padding: 3px var(--s1) 3px var(--s3);
+  background: var(--overlay-completed-banner-bg, linear-gradient(90deg, #24d98e 0%, #16a86e 100%));
+  color: var(--overlay-completed-banner-fg, #052115);
+}
+.overlay-completed-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.overlay-completed-banner .overlay-completed-label > svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.8;
+}
+.overlay-completed-dismiss {
+  width: 22px;
+  min-width: 22px;
+  min-height: 22px;
+  margin-right: 0;
+  border-radius: var(--r1);
+  background: var(--overlay-completed-dismiss-bg, rgba(5, 33, 21, 0.16));
+  color: var(--overlay-completed-banner-fg, #052115);
+}
+.overlay-completed-row {
+  padding: 7px var(--s3) 8px;
+  border-radius: 0;
+}
+:root[data-theme="light"] .overlay-shell:not(.overlay-custom) {
+  --overlay-completed-heading: #0f6b43;
+  --overlay-completed-divider: rgba(15, 107, 67, 0.42);
+  --overlay-completed-bg: color-mix(in srgb, #169c64 9%, var(--panel));
+  --overlay-completed-border: #0e7a4c;
+  --overlay-completed-banner-bg: linear-gradient(90deg, #0e7a4c 0%, #0a633d 100%);
+  --overlay-completed-banner-fg: #ffffff;
+  --overlay-completed-dismiss-bg: rgba(255, 255, 255, 0.2);
 }
 .overlay-row {
   flex: 1;

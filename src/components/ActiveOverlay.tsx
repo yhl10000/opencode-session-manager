@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Activity, X } from "lucide-react";
+import { Activity, Check, X } from "lucide-react";
 import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
@@ -72,6 +72,17 @@ function overlayStyle(appearance: ActiveOverlayAppearance): CSSProperties {
       "--overlay-row-bg": lightBg ? "rgba(255, 255, 255, 0.26)" : "rgba(0, 0, 0, 0.24)",
       "--overlay-grip": lightBg ? "rgba(17, 22, 28, 0.52)" : "rgba(245, 247, 250, 0.56)",
       "--overlay-badge-bg": lightBg ? "rgba(16, 22, 28, 0.88)" : "rgba(12, 16, 22, 0.82)",
+      "--overlay-completed-heading": lightBg ? "#084c2e" : "#6df2ba",
+      "--overlay-completed-divider": lightBg ? "rgba(8, 76, 46, 0.42)" : "rgba(52, 232, 158, 0.55)",
+      "--overlay-completed-bg": lightBg ? "rgba(255, 255, 255, 0.72)" : "rgba(11, 24, 21, 0.62)",
+      "--overlay-completed-border": lightBg ? "#0e7a4c" : "rgba(52, 232, 158, 0.74)",
+      "--overlay-completed-banner-bg": lightBg
+        ? "linear-gradient(90deg, #0e7a4c 0%, #0a633d 100%)"
+        : "linear-gradient(90deg, #24d98e 0%, #16a86e 100%)",
+      "--overlay-completed-banner-fg": lightBg ? "#ffffff" : "#052115",
+      "--overlay-completed-dismiss-bg": lightBg
+        ? "rgba(255, 255, 255, 0.2)"
+        : "rgba(5, 33, 21, 0.16)",
     } as CSSProperties;
   }
   return {
@@ -177,6 +188,8 @@ export function ActiveOverlay() {
   }
 
   const rows = snapshot?.rows ?? [];
+  const mainRows = rows.filter((row) => row.status !== "completed");
+  const completedRows = rows.filter((row) => row.status === "completed");
   const activeCount = rows.filter((row) => isOverlayRowActive(row.status)).length;
   const online = snapshot?.onlineInstances ?? 0;
   const connecting = snapshot?.connectingInstances ?? 0;
@@ -215,65 +228,132 @@ export function ActiveOverlay() {
         </button>
       </header>
       {rows.length > 0 ? (
-        <ul className="overlay-list" aria-label={t("liveSessions")}>
-          {rows.map((row) => {
-            const worktree = shortWorktree(row.worktree);
-            const title = row.title || t("untitled");
-            const tone =
-              row.status === "running" ? "running" : row.status === "retry" ? "retry" : "ended";
-            return (
-              <li key={`${row.instanceId}:${row.sessionId}`}>
-                <div className={`overlay-item ${tone}`}>
-                  <button
-                    type="button"
-                    className="overlay-row"
-                    onClick={() =>
-                      void selectActiveOverlaySession(row.instanceId, row.sessionId).catch(
-                        () => undefined,
-                      )
-                    }
-                  >
-                    <span className="overlay-row-main">
-                      <span className="overlay-row-title">{title}</span>
-                      {worktree && <span className="overlay-row-worktree">{worktree}</span>}
-                    </span>
-                    <span className="overlay-row-badges">
-                      <span className={`live-badge status-${row.status}`}>
-                        {t(OVERLAY_STATUS_KEYS[row.status])}
-                      </span>
-                      {row.shellRunning && (
-                        <span className="live-badge shell-running-badge">{t("shellRunning")}</span>
-                      )}
-                      {row.tool && (
-                        <span className="live-badge overlay-tool-badge mono">{row.tool}</span>
-                      )}
-                      {row.activeChildren > 0 && (
-                        <span className="live-badge overlay-children-badge">
-                          {t("overlayActiveChildren", { count: number(row.activeChildren) })}
+        <div className="overlay-body">
+          {mainRows.length > 0 && (
+            <ul className="overlay-list" aria-label={t("liveSessions")}>
+              {mainRows.map((row) => {
+                const worktree = shortWorktree(row.worktree);
+                const title = row.title || t("untitled");
+                const tone =
+                  row.status === "running" ? "running" : row.status === "retry" ? "retry" : "ended";
+                return (
+                  <li key={`${row.instanceId}:${row.sessionId}`}>
+                    <div className={`overlay-item ${tone}`}>
+                      <button
+                        type="button"
+                        className="overlay-row"
+                        onClick={() =>
+                          void selectActiveOverlaySession(row.instanceId, row.sessionId).catch(
+                            () => undefined,
+                          )
+                        }
+                      >
+                        <span className="overlay-row-main">
+                          <span className="overlay-row-title">{title}</span>
+                          {worktree && <span className="overlay-row-worktree">{worktree}</span>}
                         </span>
+                        <span className="overlay-row-badges">
+                          <span className={`live-badge status-${row.status}`}>
+                            {t(OVERLAY_STATUS_KEYS[row.status])}
+                          </span>
+                          {row.shellRunning && (
+                            <span className="live-badge shell-running-badge">
+                              {t("shellRunning")}
+                            </span>
+                          )}
+                          {row.tool && (
+                            <span className="live-badge overlay-tool-badge mono">{row.tool}</span>
+                          )}
+                          {row.activeChildren > 0 && (
+                            <span className="live-badge overlay-children-badge">
+                              {t("overlayActiveChildren", { count: number(row.activeChildren) })}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                      {!isOverlayRowActive(row.status) && row.removable === true && (
+                        <button
+                          type="button"
+                          className="icon-button overlay-dismiss"
+                          aria-label={t("dismissOverlayRow", { title })}
+                          title={t("dismissOverlayRowHint")}
+                          onClick={() =>
+                            void dismissActiveOverlaySession(row.instanceId, row.sessionId).catch(
+                              () => undefined,
+                            )
+                          }
+                        >
+                          <X aria-hidden="true" />
+                        </button>
                       )}
-                    </span>
-                  </button>
-                  {row.removable === true && (
-                    <button
-                      type="button"
-                      className="icon-button overlay-dismiss"
-                      aria-label={t("dismissOverlayRow", { title })}
-                      title={t("dismissOverlayRowHint")}
-                      onClick={() =>
-                        void dismissActiveOverlaySession(row.instanceId, row.sessionId).catch(
-                          () => undefined,
-                        )
-                      }
-                    >
-                      <X aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {completedRows.length > 0 && (
+            <section
+              className="overlay-completed-section"
+              aria-labelledby="overlay-completed-heading"
+            >
+              <div className="overlay-group-divider" id="overlay-completed-heading">
+                <span>{t("overlayCompletedHeading", { count: number(completedRows.length) })}</span>
+              </div>
+              <ul
+                className="overlay-list overlay-completed-list"
+                aria-labelledby="overlay-completed-heading"
+              >
+                {completedRows.map((row) => {
+                  const worktree = shortWorktree(row.worktree);
+                  const title = row.title || t("untitled");
+                  return (
+                    <li key={`${row.instanceId}:${row.sessionId}`}>
+                      <div className="overlay-item completed">
+                        <div className="overlay-completed-banner">
+                          <span className="overlay-completed-label">
+                            <Check aria-hidden="true" />
+                            {t("statusCompleted")}
+                          </span>
+                          {row.removable === true && (
+                            <button
+                              type="button"
+                              className="icon-button overlay-dismiss overlay-completed-dismiss"
+                              aria-label={t("dismissOverlayRow", { title })}
+                              title={t("dismissOverlayRowHint")}
+                              onClick={() =>
+                                void dismissActiveOverlaySession(
+                                  row.instanceId,
+                                  row.sessionId,
+                                ).catch(() => undefined)
+                              }
+                            >
+                              <X aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          className="overlay-row overlay-completed-row"
+                          onClick={() =>
+                            void selectActiveOverlaySession(row.instanceId, row.sessionId).catch(
+                              () => undefined,
+                            )
+                          }
+                        >
+                          <span className="overlay-row-main">
+                            <span className="overlay-row-title">{title}</span>
+                            {worktree && <span className="overlay-row-worktree">{worktree}</span>}
+                          </span>
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+        </div>
       ) : (
         <p className="overlay-empty" role="status">
           {failed || (online === 0 && unavailable > 0 && connecting === 0)

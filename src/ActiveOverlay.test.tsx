@@ -403,8 +403,11 @@ it("shows remove only for removable ended rows, hides it on reactivation, and co
 
   const user = userEvent.setup();
   render(<App />);
-  expect(await screen.findByText("Long task")).toBeInTheDocument();
+  const initialLiveList = await screen.findByRole("list", { name: "Live sessions" });
+  expect(within(initialLiveList).getByText("Long task")).toBeInTheDocument();
+  expect(within(initialLiveList).getByText("Disconnected task")).toBeInTheDocument();
   expect(screen.getByText("1 active")).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: /Completed/ })).not.toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Remove Long task from overlay" }),
   ).not.toBeInTheDocument();
@@ -436,9 +439,13 @@ it("shows remove only for removable ended rows, hides it on reactivation, and co
     }
   });
   expect(screen.getByText("0 active")).toBeInTheDocument();
-  expect(screen.getByText("Completed")).toBeInTheDocument();
-  const removeBtn = screen.getByRole("button", { name: "Remove Long task from overlay" });
-  const rowBtn = screen.getByRole("button", { name: /^Long task/ });
+  expect(screen.queryByRole("list", { name: "Live sessions" })).not.toBeInTheDocument();
+  const completedSection = screen.getByRole("region", { name: "Completed (1)" });
+  expect(within(completedSection).getByText("Completed")).toBeInTheDocument();
+  const removeBtn = within(completedSection).getByRole("button", {
+    name: "Remove Long task from overlay",
+  });
+  const rowBtn = within(completedSection).getByRole("button", { name: /^Long task/ });
   expect(rowBtn.contains(removeBtn)).toBe(false);
 
   await act(async () => {
@@ -465,6 +472,11 @@ it("shows remove only for removable ended rows, hides it on reactivation, and co
     }
   });
   expect(screen.getByText("1 active")).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: /Completed/ })).not.toBeInTheDocument();
+  const reactivatedList = screen.getByRole("list", { name: "Live sessions" });
+  expect(within(reactivatedList).getByText("Long task")).toBeInTheDocument();
+  expect(within(reactivatedList).getByText("Running")).toBeInTheDocument();
+  expect(within(reactivatedList).getByText("execute")).toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Remove Long task from overlay" }),
   ).not.toBeInTheDocument();
@@ -492,8 +504,12 @@ it("shows remove only for removable ended rows, hides it on reactivation, and co
       });
     }
   });
-  expect(screen.getByText("Failed")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Remove Long task from overlay" }));
+  expect(screen.queryByRole("region", { name: /Completed/ })).not.toBeInTheDocument();
+  const failedList = screen.getByRole("list", { name: "Live sessions" });
+  expect(within(failedList).getByText("Failed")).toBeInTheDocument();
+  await user.click(
+    within(failedList).getByRole("button", { name: "Remove Long task from overlay" }),
+  );
   expect(overlay.dismiss).toHaveBeenCalledWith("inst-1", "ses_cycle");
   expect(overlay.select).not.toHaveBeenCalled();
 });

@@ -253,6 +253,7 @@ export const chinese = {
   desktopOverlay: "桌面浮窗",
   closeOverlay: "关闭桌面浮窗",
   overlayActiveCount: "{count} 个活跃",
+  overlayCompletedHeading: "已完成 · 待查看 ({count})",
   overlayActiveChildren: "+{count} 子会话",
   overlayEmpty: "当前无活跃会话。",
   overlayDisconnected: "监视服务未连接。",
