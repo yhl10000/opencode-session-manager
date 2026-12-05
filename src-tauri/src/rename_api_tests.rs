@@ -166,6 +166,24 @@ fn update_accepts_official_project_id_field_and_unicode_title() {
 }
 
 #[test]
+fn v2_fork_lost_response_is_unconfirmed_and_not_retried() {
+    let (mut api, requests, worker) = fake("");
+    api.v2 = true;
+    assert!(matches!(
+        api.fork("ses_test", Some("msg_pick")),
+        Err(BackendError::ForkUnconfirmed)
+    ));
+    assert!(
+        requests
+            .recv()
+            .unwrap()
+            .starts_with("POST /api/session/ses_test/fork?")
+    );
+    worker.join().unwrap();
+    assert!(requests.try_recv().is_err());
+}
+
+#[test]
 fn v2_fork_posts_the_exact_boundary_or_full_history() {
     let response_body = r#"{"data":{"id":"ses_new","fork":{"sessionID":"ses_test"}}}"#;
     for (before, expected) in [

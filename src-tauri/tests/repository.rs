@@ -69,6 +69,32 @@ fn v2_detail_reads_message_type_seq_and_text_parts_by_ordinal() {
 }
 
 #[test]
+fn recovering_fork_only_matches_new_records_with_the_exact_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (_temp, repo) = v2_fixture(false)?;
+    let db = Connection::open(repo.database_path())?;
+    db.execute_batch("ALTER TABLE session_v2 ADD COLUMN fork_session_id TEXT;
+        ALTER TABLE session_v2 ADD COLUMN fork_boundary TEXT;
+        INSERT INTO session_v2 (id, project_id, directory, time_created, time_updated, fork_session_id, fork_boundary)
+        VALUES ('ses_old_fork','global','Q:/current',9,9,'ses_v2','{\"type\":\"before\",\"messageID\":\"msg_user\"}');")?;
+    let old = repo.fork_ids("ses_v2", Some("msg_user"))?;
+    assert_eq!(old, ["ses_old_fork"]);
+    db.execute_batch("INSERT INTO session_v2 (id, project_id, directory, time_created, time_updated, fork_session_id, fork_boundary) VALUES
+        ('ses_wrong_fork','global','Q:/current',10,10,'ses_v2','{\"type\":\"before\",\"messageID\":\"msg_old\"}'),
+        ('ses_new_fork','global','Q:/current',11,11,'ses_v2','{\"type\":\"before\",\"messageID\":\"msg_user\"}'),
+        ('ses_unrelated','global','Q:/current',12,12,'ses_other','{\"type\":\"before\",\"messageID\":\"msg_user\"}'),
+        ('ses_full','global','Q:/current',13,13,'ses_v2','{\"type\":\"through\",\"messageID\":\"msg_new\"}');")?;
+    let fresh: Vec<_> = repo
+        .fork_ids("ses_v2", Some("msg_user"))?
+        .into_iter()
+        .filter(|id| !old.contains(id))
+        .collect();
+    assert_eq!(fresh, ["ses_new_fork"]);
+    assert_eq!(repo.fork_ids("ses_v2", None)?, ["ses_full"]);
+    Ok(())
+}
+
+#[test]
 fn v2_fork_points_page_by_sequence_without_returning_shell_output() {
     let (_temp, repo) = v2_fixture(false).unwrap();
     let db = Connection::open(repo.database_path()).unwrap();

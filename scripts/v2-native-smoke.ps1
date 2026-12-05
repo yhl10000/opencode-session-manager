@@ -1,4 +1,7 @@
-param([string] $BackendSmoke = (Join-Path $PSScriptRoot '../src-tauri/target/debug/v2_smoke.exe'))
+param(
+    [string] $BackendSmoke = (Join-Path $PSScriptRoot '../src-tauri/target/debug/v2_smoke.exe'),
+    [switch] $LargeFork
+)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if (!(Test-Path -LiteralPath $BackendSmoke -PathType Leaf)) {
@@ -111,7 +114,7 @@ try {
     $handler.UseProxy = $false
     $handler.AllowAutoRedirect = $false
     $client = [Net.Http.HttpClient]::new($handler)
-    $client.Timeout = [TimeSpan]::FromSeconds(15)
+    $client.Timeout = [TimeSpan]::FromSeconds($(if ($LargeFork) { 120 } else { 15 }))
     $unauthenticated = $client.GetAsync($base + '/api/session').GetAwaiter().GetResult()
     try {
         if ([int]$unauthenticated.StatusCode -ne 401) { throw 'Server did not require authentication' }
@@ -147,6 +150,27 @@ try {
     if (@($boundedMessages).Count -ne 1 -or $boundedMessages[0].text -ne 'Synthetic fork contract probe' -or
         @($fullMessages).Count -ne 2) { throw 'Fork did not preserve the requested history boundary' }
     $null = Send-Api DELETE ('/api/session/' + $boundedFork.id)
+    $backendForkId = Read-IsolatedCommand @('fork', $source.id, $boundaryMessage) $BackendSmoke 60000
+    if ($backendForkId -notmatch '^ses_[A-Za-z0-9]+$' -or $backendForkId -eq $source.id) { throw 'Invalid backend fork result' }
+    $null = Send-Api DELETE ('/api/session/' + $backendForkId)
+    'Backend fork verified through its owned service and the requested message boundary'
+    if ($LargeFork) {
+        $info.id = 'ses_native' + [Guid]::NewGuid().ToString('N')
+        $info.title = 'Synthetic long-history fork source'
+        $padding = 'x' * 16000
+        $history = @(for ($i = 0; $i -lt 1100; $i++) {
+            @{ id = ('msg_native' + [Guid]::NewGuid().ToString('N')); type = 'user';
+                time = @{ created = $info.time.created + $i }; text = "$i $padding" }
+        })
+        $large = (Send-Api POST '/api/experimental/session/import' @{
+            info = $info; messages = $history; location = @{ directory = $workspace2 }
+        }).data
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $largeId = Read-IsolatedCommand @('fork', $large.id, $history[-1].id, '1099') $BackendSmoke 180000
+        "Backend long-history fork succeeded in $($watch.Elapsed.TotalSeconds.ToString('F1')) seconds"
+        $null = Send-Api DELETE ('/api/session/' + $largeId)
+        $null = Send-Api DELETE ('/api/session/' + $large.id)
+    }
     $forkParent = $fork.PSObject.Properties['parentID']
     $parentPointsToSource = $null -ne $forkParent -and $forkParent.Value -eq $source.id
     $forkParentID = if ($null -ne $forkParent) { [string]$forkParent.Value } else { '<absent>' }

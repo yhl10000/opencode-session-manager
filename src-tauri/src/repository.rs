@@ -174,6 +174,25 @@ impl Repository {
         )?)
     }
 
+    pub fn fork_ids(&self, source: &str, before: Option<&str>) -> Result<Vec<String>> {
+        let db = self.connect()?;
+        let supported: bool = db.query_row(
+            "SELECT count(*)=2 FROM pragma_table_info('session_v2') WHERE name IN ('fork_session_id','fork_boundary')",
+            [], |row| row.get(0),
+        )?;
+        if !supported {
+            return Ok(Vec::new());
+        }
+        let mut statement = db.prepare(
+            "SELECT id FROM session_v2 WHERE fork_session_id=?1 AND CASE WHEN json_valid(fork_boundary) THEN
+              ((?2 IS NULL AND json_extract(fork_boundary,'$.type')='through') OR
+               (?2 IS NOT NULL AND json_extract(fork_boundary,'$.type')='before' AND
+                json_extract(fork_boundary,'$.messageID')=?2)) ELSE 0 END ORDER BY id",
+        )?;
+        let ids = statement.query_map(rusqlite::params![source, before], |row| row.get(0))?;
+        Ok(ids.collect::<std::result::Result<_, _>>()?)
+    }
+
     pub fn session(&self, id: &str) -> Result<SessionSummary> {
         let db = self.connect()?;
         read_session(&db, id, uses_v2(&db)?)

@@ -24,6 +24,10 @@ pub enum BackendError {
     Rename(String),
     #[error("Session fork failed: {0}")]
     Fork(String),
+    #[error(
+        "Session fork failed: OpenCode did not confirm the fork; refresh the session list before retrying"
+    )]
+    ForkUnconfirmed,
     #[error("Application is closing; session mutations are no longer accepted")]
     ShuttingDown,
     #[error("Mutation state is unavailable. Restart the app.")]

@@ -116,6 +116,7 @@ impl RenameApi {
             },
             &self.directory,
         );
+        let is_fork = method == Method::POST && path.ends_with("/fork");
         let mut request = self
             .client
             .request(method, url)
@@ -123,7 +124,13 @@ impl RenameApi {
         if let Some(body) = body {
             request = request.json(body);
         }
+        if is_fork {
+            request = request.timeout(Duration::from_secs(60));
+        }
         let response = request.send().map_err(|_| {
+            if is_fork {
+                return BackendError::ForkUnconfirmed;
+            }
             BackendError::Rename(
                 "Loopback API request failed or timed out; refresh before retrying".into(),
             )

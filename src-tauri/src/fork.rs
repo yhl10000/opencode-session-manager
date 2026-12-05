@@ -5,7 +5,7 @@ use crate::{
     launcher::validate_session_id,
     rename::with_session_api,
 };
-use std::path::Path;
+use std::{collections::BTreeSet, path::Path};
 
 pub fn fork(discovery: &Discovery, id: &str, before: Option<&str>) -> Result<ForkResult> {
     validate_session_id(id)?;
@@ -23,13 +23,23 @@ pub fn fork(discovery: &Discovery, id: &str, before: Option<&str>) -> Result<For
             "The selected message is no longer a fork point for this session".into(),
         ));
     }
-    let session_id =
-        with_session_api(discovery, &source, |api| api.fork(id, before)).map_err(|error| {
-            match error {
-                BackendError::Rename(message) => BackendError::Fork(message),
-                other => other,
+    let existing: BTreeSet<_> = repository.fork_ids(id, before)?.into_iter().collect();
+    let session_id = match with_session_api(discovery, &source, |api| api.fork(id, before)) {
+        Ok(session_id) => session_id,
+        Err(BackendError::ForkUnconfirmed) => {
+            let mut created = repository
+                .fork_ids(id, before)?
+                .into_iter()
+                .filter(|candidate| !existing.contains(candidate));
+            let candidate = created.next().ok_or(BackendError::ForkUnconfirmed)?;
+            if created.next().is_some() || validate_session_id(&candidate).is_err() {
+                return Err(BackendError::ForkUnconfirmed);
             }
-        })?;
+            candidate
+        }
+        Err(BackendError::Rename(message)) => return Err(BackendError::Fork(message)),
+        Err(other) => return Err(other),
+    };
     let forked = repository.session(&session_id).map_err(|_| {
         BackendError::Fork(
             "The new session was not visible in the discovered database; refresh before retrying"

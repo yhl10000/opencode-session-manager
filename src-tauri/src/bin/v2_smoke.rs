@@ -1,4 +1,4 @@
-use session_manager::{deletion, discovery, open_directory, rename};
+use session_manager::{deletion, discovery, fork, open_directory, rename};
 use std::{collections::BTreeSet, path::PathBuf};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -20,6 +20,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let ids: Vec<String> = std::env::args().skip(1).collect();
+    if let [operation, source, boundary, extra @ ..] = ids.as_slice()
+        && operation == "fork"
+    {
+        let discovery = discovery::discover()?;
+        let repository = &discovery.repository;
+        if repository.database_path().canonicalize()?
+            != PathBuf::from(std::env::var("OPENCODE_DB")?).canonicalize()?
+            || !PathBuf::from(repository.session(source)?.directory)
+                .canonicalize()?
+                .starts_with(&root)
+        {
+            return Err("Refusing to fork outside the smoke sandbox".into());
+        }
+        let expected = match extra {
+            [] => 1,
+            [count] => count.parse()?,
+            _ => return Err("Unexpected smoke arguments".into()),
+        };
+        let result = fork::fork(&discovery, source, Some(boundary))?;
+        let messages = repository
+            .fork_points(&result.session_id, None, "")?
+            .messages;
+        if repository.session(&result.session_id)?.message_count != expected
+            || (expected == 1
+                && messages
+                    .first()
+                    .is_none_or(|message| message.text != "Synthetic fork contract probe"))
+        {
+            return Err("Backend fork did not preserve the requested history boundary".into());
+        }
+        println!("{}", result.session_id);
+        return Ok(());
+    }
     let [parent, child, independent] = ids.as_slice() else {
         return Err("Expected three synthetic session IDs".into());
     };
