@@ -208,8 +208,8 @@ export function ActiveOverlay() {
       className={`overlay-shell ${appearance.color ? "overlay-custom" : ""}`}
       style={overlayStyle(appearance)}
     >
-      <header className="overlay-header" data-tauri-drag-region>
-        <span className="overlay-title" data-tauri-drag-region>
+      <header className="overlay-header" data-tauri-drag-region="deep">
+        <span className="overlay-title">
           <span className={`connection-dot ${connectionState}`} aria-hidden="true" />
           <Activity aria-hidden="true" />
           <strong>{t("desktopOverlay")}</strong>
@@ -220,6 +220,7 @@ export function ActiveOverlay() {
         <button
           type="button"
           className="icon-button overlay-close"
+          data-tauri-drag-region="false"
           aria-label={t("closeOverlay")}
           title={t("closeOverlay")}
           onClick={() => void closeActiveOverlay().catch(() => undefined)}

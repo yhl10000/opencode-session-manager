@@ -241,6 +241,23 @@ it("renders dedicated overlay route without catalog/monitor_start, guards revisi
   expect(overlay.close).toHaveBeenCalledOnce();
 });
 
+it("makes the title text and count draggable without including the close button", () => {
+  window.history.replaceState(null, "", "/?view=active-overlay");
+  render(<App />);
+  const title = screen.getByText("Desktop overlay", { exact: true });
+  const count = screen.getByText("0 active", { exact: true });
+  for (const element of [title, count]) {
+    expect(element.closest("[data-tauri-drag-region]")).toHaveAttribute(
+      "data-tauri-drag-region",
+      "deep",
+    );
+  }
+  expect(screen.getByRole("button", { name: "Close desktop overlay" })).toHaveAttribute(
+    "data-tauri-drag-region",
+    "false",
+  );
+});
+
 it("adjusts overlay opacity/color settings while closed with debounced persistence", async () => {
   const user = userEvent.setup();
   overlay.getAppearance.mockResolvedValue({ opacity: 84, color: null });
