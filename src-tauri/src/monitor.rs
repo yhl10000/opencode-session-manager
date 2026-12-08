@@ -265,6 +265,41 @@ impl InstanceData {
         changed
     }
 
+    pub(crate) fn missing_session_details(&self) -> Vec<String> {
+        self.sessions
+            .values()
+            .filter(|session| session.directory.is_empty())
+            .take(8)
+            .map(|session| session.id.clone())
+            .collect()
+    }
+
+    pub(crate) fn fill_session_details(&mut self, id: &str, info: &Value) -> bool {
+        let Some(session) = self.sessions.get_mut(id) else {
+            return false;
+        };
+        if !session.directory.is_empty() || info["id"].as_str() != Some(id) {
+            return false;
+        }
+        let Some(directory) = text(&info["location"]["directory"]).filter(|path| !path.is_empty())
+        else {
+            return false;
+        };
+        session.directory = directory;
+        if session.title.trim().is_empty() {
+            session.title = text(&info["title"]).unwrap_or_default();
+        }
+        session.parent_id = session
+            .parent_id
+            .clone()
+            .or_else(|| safe_id(&info["parentID"]));
+        session.project_id = session
+            .project_id
+            .take()
+            .or_else(|| text(&info["projectID"]));
+        true
+    }
+
     pub fn observe_linked_shell(&mut self, info: &Value) -> bool {
         let (Some(id), Some(shell)) = (
             safe_id(&info["metadata"]["sessionID"]),

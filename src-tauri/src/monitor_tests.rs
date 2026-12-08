@@ -2,6 +2,55 @@ use crate::monitor::{FrameReader, InstanceData, State, validated_url};
 use serde_json::json;
 
 #[test]
+fn floating_completed_row_receives_title_when_metadata_arrives_late() {
+    let mut data = InstanceData::default();
+    data.replace(vec![], &json!({"ses_late":{"type":"running"}}));
+    let mut cache = crate::active_overlay::OverlayCache::default();
+    cache.reset(Some(1));
+    cache.set_tracking(true);
+    assert!(cache.update(1, "demo", State::Online, &data.view(State::Online, false)));
+    assert!(
+        data.apply(&json!({"type":"session.execution.succeeded","data":{"sessionID":"ses_late"}}))
+    );
+    assert!(cache.update(1, "demo", State::Online, &data.view(State::Online, false)));
+    assert_eq!(json!(cache.snapshot())["rows"][0]["status"], "completed");
+    assert!(data.apply(
+        &json!({"type":"session.renamed","data":{"sessionID":"ses_late","title":"Late title"}})
+    ));
+    assert!(cache.update(1, "demo", State::Online, &data.view(State::Online, false)));
+    let snapshot = json!(cache.snapshot());
+    assert_eq!(snapshot["rows"][0]["title"], "Late title");
+    assert_eq!(snapshot["rows"][0]["status"], "completed");
+    assert_eq!(snapshot["rows"][0]["removable"], true);
+}
+
+#[test]
+fn fetching_missing_details_does_not_overwrite_runtime_state() {
+    let mut data = InstanceData::default();
+    data.replace(vec![], &json!({"ses_late":{"type":"running"}}));
+    assert_eq!(data.missing_session_details(), ["ses_late"]);
+    assert!(
+        data.apply(&json!({"type":"session.execution.succeeded","data":{"sessionID":"ses_late"}}))
+    );
+    assert!(!data.fill_session_details(
+        "ses_late",
+        &json!({"id":"ses_other","location":{"directory":"C:\\wrong"}})
+    ));
+    assert!(data.fill_session_details(
+        "ses_late",
+        &json!({"id":"ses_late","title":"Recovered title","location":{"directory":"C:\\demo"}})
+    ));
+    assert!(data.missing_session_details().is_empty());
+    assert_eq!(data.sessions["ses_late"].status, "idle");
+    assert_eq!(
+        data.sessions["ses_late"]
+            .observed_execution_end
+            .map(|(_, state)| state),
+        Some("completed")
+    );
+}
+
+#[test]
 fn floating_retains_ended_work_and_hides_dismiss_when_it_reactivates() {
     let mut data = InstanceData::default();
     data.replace(

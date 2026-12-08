@@ -577,6 +577,7 @@ async fn connected(
     }
 
     let mut inventory = JoinSet::new();
+    let mut detail_requests = JoinSet::<(String, Result<Value, State>)>::new();
     let mut pending = BTreeSet::new();
     for project in projects.into_iter().take(32) {
         lookup_worktree(&mut inventory, &mut pending, client, endpoint, project);
@@ -607,9 +608,27 @@ async fn connected(
                     if let Some(paths) = paths { data.worktrees.insert(project, paths); dirty = true; }
                 }
             }
+            result = detail_requests.join_next(), if !detail_requests.is_empty() => {
+                if let Some(Ok((id, Ok(info)))) = result
+                    && data.fill_session_details(&id, &info["data"])
+                {
+                    dirty = true;
+                    if let Some(project) = info["data"]["projectID"].as_str()
+                        && !data.worktrees.contains_key(project)
+                    {
+                        lookup_worktree(&mut inventory, &mut pending, client, endpoint, project.to_owned());
+                    }
+                }
+            }
             _ = consistency.tick() => {
                 let running = active(client, endpoint).await?;
                 if data.reconcile_active(&running) { *updated = Some(now()); dirty = true; }
+                if detail_requests.is_empty() {
+                    for id in data.missing_session_details() {
+                        let lookup = request(client, endpoint, &format!("/api/session/{id}"), &[]);
+                        detail_requests.spawn(async move { (id, json_response(lookup).await) });
+                    }
+                }
             }
             _ = tick.tick() => {
                 if dirty && !publish(sink, endpoint, State::Online, *updated, data, local) { return Ok(()); }

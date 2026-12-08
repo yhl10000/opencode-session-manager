@@ -127,25 +127,34 @@ impl OverlayCache {
                 BTreeMap::new()
             };
             for tracked in tracked.values_mut() {
+                let session = known.get(tracked.row.session_id.as_str());
+                if let Some(session) = session {
+                    let (title, worktree) = session.overlay_labels();
+                    if !title.trim().is_empty() && title != tracked.row.title {
+                        tracked.row.title = title;
+                        history_changed = true;
+                    }
+                    if !worktree.is_empty() && worktree != tracked.row.worktree {
+                        tracked.row.worktree = worktree;
+                        history_changed = true;
+                    }
+                }
                 if tracked.row.removable == Some(true)
                     || active_ids.contains(tracked.row.session_id.as_str())
                 {
                     continue;
                 }
-                let status =
-                    known
-                        .get(tracked.row.session_id.as_str())
-                        .map_or("unknown", |session| {
-                            if let Some((id, status)) = session.observed_execution_end
-                                && Some(id) != tracked.baseline_end
-                            {
-                                status
-                            } else if session.status == "idle" {
-                                "stopped"
-                            } else {
-                                "unknown"
-                            }
-                        });
+                let status = session.map_or("unknown", |session| {
+                    if let Some((id, status)) = session.observed_execution_end
+                        && Some(id) != tracked.baseline_end
+                    {
+                        status
+                    } else if session.status == "idle" {
+                        "stopped"
+                    } else {
+                        "unknown"
+                    }
+                });
                 if tracked.row.status != status {
                     settle_row(&mut tracked.row, status);
                     history_changed = true;
