@@ -94,3 +94,104 @@ it("opens the project's directory while the project is collapsed and without sel
   expect(onSelect).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "Select Fix routing" })).not.toBeInTheDocument();
 });
+
+it("shows nested parent-child-grandchild tree when Show child sessions is checked and supports branch collapse/re-check", () => {
+  const input = {
+    ...catalog,
+    sessions: [
+      session({ id: "root", title: "Root session", updatedAt: 1 }),
+      session({ id: "child", title: "Child session", parentId: "root", updatedAt: 2 }),
+      session({ id: "grandchild", title: "Grandchild session", parentId: "child", updatedAt: 3 }),
+      session({ id: "other", title: "Other root", updatedAt: 4 }),
+    ],
+  };
+  render(
+    <Explorer
+      catalog={input}
+      selectedId={null}
+      onSelect={vi.fn()}
+      onLaunch={vi.fn()}
+      onMenu={vi.fn()}
+    />,
+  );
+
+  // Unchecked by default: only roots visible
+  expect(screen.getByRole("button", { name: "Select Root session" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Select Child session" })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Select Grandchild session" }),
+  ).not.toBeInTheDocument();
+
+  // Check Show child sessions: nested hierarchy auto-expands
+  const toggle = screen.getByRole("checkbox", { name: "Show child sessions" });
+  fireEvent.click(toggle);
+  expect(screen.getByRole("button", { name: "Select Child session" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Select Grandchild session" })).toBeInTheDocument();
+
+  // Child is rendered inside root's branch container, grandchild inside child's branch container
+  const rootBranch = document.getElementById("branch-root");
+  const childBranch = document.getElementById("branch-child");
+  expect(rootBranch).not.toBeNull();
+  expect(childBranch).not.toBeNull();
+  expect(
+    within(rootBranch as HTMLElement).getByRole("button", { name: "Select Child session" }),
+  ).toBeInTheDocument();
+  expect(
+    within(childBranch as HTMLElement).getByRole("button", { name: "Select Grandchild session" }),
+  ).toBeInTheDocument();
+
+  // Collapse child branch separately: hides grandchild, keeps child
+  fireEvent.click(
+    screen.getByRole("button", { name: "Collapse child sessions for Child session" }),
+  );
+  expect(screen.getByRole("button", { name: "Select Child session" })).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Select Grandchild session" }),
+  ).not.toBeInTheDocument();
+
+  // Collapse root branch: hides child too
+  fireEvent.click(screen.getByRole("button", { name: "Collapse child sessions for Root session" }));
+  expect(screen.queryByRole("button", { name: "Select Child session" })).not.toBeInTheDocument();
+
+  // Uncheck and recheck Show child sessions: auto-expands all branches again
+  fireEvent.click(toggle);
+  expect(screen.queryByRole("button", { name: "Select Child session" })).not.toBeInTheDocument();
+  fireEvent.click(toggle);
+  expect(screen.getByRole("button", { name: "Select Child session" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Select Grandchild session" })).toBeInTheDocument();
+});
+
+it("keeps ancestors visible and expanded when search matches a descendant, then restores collapse on clear", () => {
+  const input = {
+    ...catalog,
+    sessions: [
+      session({ id: "root", title: "Root session", updatedAt: 1 }),
+      session({ id: "child", title: "Child session", parentId: "root", updatedAt: 2 }),
+      session({ id: "grandchild", title: "Needle leaf", parentId: "child", updatedAt: 3 }),
+    ],
+  };
+  render(
+    <Explorer
+      catalog={input}
+      selectedId={null}
+      onSelect={vi.fn()}
+      onLaunch={vi.fn()}
+      onMenu={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole("checkbox", { name: "Show child sessions" }));
+  fireEvent.click(screen.getByRole("button", { name: "Collapse child sessions for Root session" }));
+  expect(screen.queryByRole("button", { name: "Select Needle leaf" })).not.toBeInTheDocument();
+
+  // Search matches descendant -> ancestors stay visible and expanded
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Needle" } });
+  expect(screen.getByRole("button", { name: "Select Root session" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Select Child session" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Select Needle leaf" })).toBeInTheDocument();
+
+  // Clearing search restores previous collapsed state
+  fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(screen.getByRole("button", { name: "Select Root session" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Select Child session" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Select Needle leaf" })).not.toBeInTheDocument();
+});

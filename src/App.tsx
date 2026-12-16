@@ -49,7 +49,7 @@ function Workspace() {
   const { t, number, locale, setLocale, warning } = useLocale();
   const theme = useTheme();
   const { desktop, catalog, loading, error, refresh, replaceCatalog } = useCatalog();
-  const deletion = useDeletion(replaceCatalog);
+  const deletion = useDeletion(catalog, replaceCatalog);
   const rename = useRename(replaceCatalog);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selectedIdRef = useRef<string | null>(null);
@@ -496,6 +496,7 @@ function Workspace() {
           request={deletion.request}
           pending={deletion.pending}
           error={deletion.error}
+          unselectedChildCount={deletion.unselectedChildCount}
           onCancel={deletion.cancel}
           onConfirm={() => void deletion.confirm()}
         />

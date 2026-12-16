@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useActivityClock } from "../hooks/useActivityClock";
 import { useExplorerView } from "../hooks/useExplorerView";
 import { useLocale } from "../i18n/locale";
-import { isExpanded, loadMore, PAGE_SIZE } from "../lib/catalog";
+import { isExpanded, loadMore, PAGE_SIZE, type SessionTreeNode } from "../lib/catalog";
 import type { Catalog } from "../lib/types";
 import type { DeleteRequest } from "./DeleteDialog";
 import { ExplorerToolbar } from "./ExplorerToolbar";
@@ -47,21 +47,88 @@ export function Explorer({
   const now = useActivityClock(catalog.sessions);
   const { preferences, query, setQuery, groups, update, togglePin, count } = view;
   const [pages, setPages] = useState<Readonly<Record<string, number>>>({});
+  const [collapsedBranches, setCollapsedBranches] = useState<ReadonlySet<string>>(() => new Set());
+  const searching = query.trim().length > 0;
   useEffect(() => {
     onCountsChange?.({ projects: groups.length, sessions: count });
   }, [onCountsChange, groups.length, count]);
   useEffect(() => {
-    if (!preferences.showChildSessions) onHideChildren?.();
+    if (!preferences.showChildSessions) {
+      onHideChildren?.();
+      setCollapsedBranches((current) => (current.size === 0 ? current : new Set()));
+    }
   }, [preferences.showChildSessions, onHideChildren]);
+  function toggleBranch(id: string) {
+    setCollapsedBranches((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  function collectVisibleIds(
+    nodes: readonly SessionTreeNode[],
+    out = new Set<string>(),
+  ): Set<string> {
+    for (const node of nodes) {
+      out.add(node.session.id);
+      if (node.children.length > 0 && (searching || !collapsedBranches.has(node.session.id))) {
+        collectVisibleIds(node.children, out);
+      }
+    }
+    return out;
+  }
+  function renderNode(node: SessionTreeNode) {
+    const { session, children } = node;
+    const hasChildren = children.length > 0;
+    const branchExpanded = hasChildren && (searching || !collapsedBranches.has(session.id));
+    return (
+      <div className="session-branch" key={session.id}>
+        <SessionRow
+          session={session}
+          now={now}
+          selected={session.id === selectedId}
+          onSelect={onSelect}
+          onLaunch={onLaunch}
+          onMenu={onMenu}
+          pinned={preferences.pinnedSessionIds.includes(session.id)}
+          onTogglePin={togglePin}
+          deleting={deleting}
+          hasChildren={hasChildren}
+          branchExpanded={branchExpanded}
+          branchToggleDisabled={searching}
+          onToggleBranch={hasChildren ? () => toggleBranch(session.id) : undefined}
+          onDelete={
+            onDelete
+              ? () =>
+                  onDelete({
+                    label: session.title,
+                    path: session.directory,
+                    ids: [session.id],
+                    includeDescendants: true,
+                  })
+              : undefined
+          }
+        />
+        {branchExpanded && (
+          <div id={`branch-${session.id}`} className="session-branch-children">
+            {children.map(renderNode)}
+          </div>
+        )}
+      </div>
+    );
+  }
   return (
     <aside className="explorer" aria-label={t("explorer")}>
       <ExplorerToolbar catalog={catalog} view={view} />
       <div className="explorer-scroll">
-        {groups.map(({ project, sessions }) => {
+        {groups.map(({ project, sessions, tree }) => {
           const expanded = isExpanded(project.id, preferences.collapsed, query);
           const firstSession = sessions[0];
           const visible = pages[project.id] ?? PAGE_SIZE;
-          const remaining = Math.max(0, sessions.length - visible);
+          const visibleRoots = tree.slice(0, visible);
+          const remaining = Math.max(0, tree.length - visible);
+          const renderedIds = expanded ? collectVisibleIds(visibleRoots) : new Set<string>();
           return (
             <section className="project-group" key={project.id} aria-label={project.name}>
               <div className="project-heading">
@@ -70,7 +137,7 @@ export function Explorer({
                   className="project-header"
                   aria-expanded={expanded}
                   aria-controls={`group-${project.id}`}
-                  disabled={Boolean(query.trim())}
+                  disabled={searching}
                   onClick={() =>
                     update({
                       ...preferences,
@@ -140,8 +207,7 @@ export function Explorer({
                           (session) =>
                             session.projectId === project.id &&
                             session.parentId !== null &&
-                            (!expanded ||
-                              !sessions.slice(0, visible).some((item) => item.id === session.id)),
+                            !renderedIds.has(session.id),
                         ).length,
                       })
                     }
@@ -152,30 +218,7 @@ export function Explorer({
               </div>
               {expanded && (
                 <div id={`group-${project.id}`} className="project-sessions">
-                  {sessions.slice(0, visible).map((session) => (
-                    <SessionRow
-                      key={session.id}
-                      session={session}
-                      now={now}
-                      selected={session.id === selectedId}
-                      onSelect={onSelect}
-                      onLaunch={onLaunch}
-                      onMenu={onMenu}
-                      pinned={preferences.pinnedSessionIds.includes(session.id)}
-                      onTogglePin={togglePin}
-                      deleting={deleting}
-                      onDelete={
-                        onDelete
-                          ? () =>
-                              onDelete({
-                                label: session.title,
-                                path: session.directory,
-                                ids: [session.id],
-                              })
-                          : undefined
-                      }
-                    />
-                  ))}
+                  {visibleRoots.map(renderNode)}
                   {sessions.length === 0 && <p className="group-empty">{t("emptyProject")}</p>}
                   {remaining > 0 && (
                     <button

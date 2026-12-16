@@ -1,4 +1,14 @@
-import { Check, MessageSquare, MoreHorizontal, Pin, PinOff, Trash2 } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CornerDownRight,
+  MessageSquare,
+  MoreHorizontal,
+  Pin,
+  PinOff,
+  Trash2,
+} from "lucide-react";
 import { useLocale } from "../i18n/locale";
 import { isRecentlyActive } from "../lib/activity";
 import { available, localTime, relativeTime } from "../lib/format";
@@ -16,6 +26,10 @@ type Props = {
   readonly deleting?: boolean | undefined;
   readonly pinned?: boolean;
   readonly onTogglePin?: (id: string) => void;
+  readonly hasChildren?: boolean;
+  readonly branchExpanded?: boolean;
+  readonly branchToggleDisabled?: boolean;
+  readonly onToggleBranch?: (() => void) | undefined;
 };
 export function SessionRow({
   session,
@@ -28,12 +42,43 @@ export function SessionRow({
   deleting,
   pinned,
   onTogglePin,
+  hasChildren,
+  branchExpanded,
+  branchToggleDisabled,
+  onToggleBranch,
 }: Props) {
   const { t, locale, number, compact } = useLocale();
   const title = session.title || t("untitled");
   const recent = isRecentlyActive(session.updatedAt, now);
+  const isChild = session.parentId !== null;
   return (
-    <div className={`session-row ${recent ? "recent" : ""} ${selected ? "selected" : ""}`}>
+    <div
+      className={`session-row ${isChild ? "child" : ""} ${recent ? "recent" : ""} ${selected ? "selected" : ""}`}
+    >
+      {hasChildren && onToggleBranch && (
+        <button
+          type="button"
+          className="icon-button row-toggle"
+          aria-label={t(branchExpanded ? "collapseChildren" : "expandChildren", { title })}
+          aria-expanded={Boolean(branchExpanded)}
+          aria-controls={`branch-${session.id}`}
+          title={t(
+            branchToggleDisabled
+              ? "clearToCollapseBranch"
+              : branchExpanded
+                ? "collapseChildrenHint"
+                : "expandChildrenHint",
+          )}
+          disabled={branchToggleDisabled}
+          onClick={onToggleBranch}
+        >
+          {branchExpanded ? (
+            <ChevronDown aria-hidden="true" />
+          ) : (
+            <ChevronRight aria-hidden="true" />
+          )}
+        </button>
+      )}
       <button
         type="button"
         className="session-select"
@@ -64,7 +109,13 @@ export function SessionRow({
         }}
       >
         <span className="row-icon">
-          {selected ? <Check aria-hidden="true" /> : <MessageSquare aria-hidden="true" />}
+          {selected ? (
+            <Check aria-hidden="true" />
+          ) : isChild ? (
+            <CornerDownRight aria-hidden="true" />
+          ) : (
+            <MessageSquare aria-hidden="true" />
+          )}
         </span>
         <span className="row-content">
           <span className="row-heading">

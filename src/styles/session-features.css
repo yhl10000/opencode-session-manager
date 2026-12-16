@@ -6,6 +6,25 @@
   color: var(--secondary);
   font-size: var(--text-xs);
 }
+.session-branch-children {
+  margin-left: var(--s4);
+  padding-left: var(--s2);
+  border-left: var(--line) solid var(--subtle);
+}
+.row-toggle {
+  width: var(--s6);
+  min-width: var(--s6);
+  height: var(--s6);
+  min-height: var(--s6);
+  padding: 0;
+  margin-left: var(--s1);
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.session-row.child .session-select {
+  min-height: var(--s12);
+  padding: var(--s2);
+}
 .session-row.recent:not(.selected) {
   background: var(--recent);
 }
@@ -14,6 +33,7 @@
 }
 .session-row.recent:not(.selected) .row-meta,
 .session-row.recent:not(.selected) .row-icon,
+.session-row.recent:not(.selected) .row-toggle,
 .session-row.recent:not(.selected) .session-select time,
 .session-row.recent:not(.selected) .row-more,
 .session-row.recent:not(.selected) .row-pin:not([aria-pressed="true"]) {

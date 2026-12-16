@@ -102,4 +102,61 @@ describe("catalog explorer", () => {
 
     expect(groups.flatMap((group) => group.sessions.map((item) => item.id))).toEqual(["normal"]);
   });
+  it("nests children under their parent, preserves sibling sort/pins, and handles orphans and cycles", () => {
+    const input = {
+      ...catalog,
+      sessions: [
+        session({ id: "root-old", title: "Root old", updatedAt: 1 }),
+        session({ id: "root-new", title: "Root new", updatedAt: 5 }),
+        session({ id: "child-a", title: "Child A", parentId: "root-old", updatedAt: 2 }),
+        session({ id: "child-b", title: "Child B", parentId: "root-old", updatedAt: 9 }),
+        session({ id: "grandchild", title: "Grandchild", parentId: "child-a", updatedAt: 10 }),
+        session({ id: "orphan", title: "Orphan", parentId: "missing-parent", updatedAt: 3 }),
+        session({ id: "cycle-a", title: "Cycle A", parentId: "cycle-b", updatedAt: 4 }),
+        session({ id: "cycle-b", title: "Cycle B", parentId: "cycle-a", updatedAt: 6 }),
+      ],
+    };
+
+    const groups = buildGroups(input, {
+      ...view,
+      showChildSessions: true,
+      pinnedSessionIds: ["child-a"],
+    });
+    const alpha = groups.find((group) => group.project.id === "a");
+    expect(alpha?.tree.map((node) => node.session.id)).toEqual([
+      "cycle-b",
+      "root-new",
+      "orphan",
+      "root-old",
+    ]);
+    const rootOld = alpha?.tree.find((node) => node.session.id === "root-old");
+    expect(rootOld?.children.map((node) => node.session.id)).toEqual(["child-a", "child-b"]);
+    expect(rootOld?.children[0]?.children.map((node) => node.session.id)).toEqual(["grandchild"]);
+    const cycleRoot = alpha?.tree.find((node) => node.session.id === "cycle-b");
+    expect(cycleRoot?.children.map((node) => node.session.id)).toEqual(["cycle-a"]);
+    expect(alpha?.sessions).toHaveLength(8);
+  });
+  it("keeps matching descendants with their ancestors without pulling in unmatched siblings", () => {
+    const input = {
+      ...catalog,
+      sessions: [
+        session({ id: "root", title: "Root session", updatedAt: 1 }),
+        session({ id: "child", title: "Middle branch", parentId: "root", updatedAt: 2 }),
+        session({ id: "sibling", title: "Unrelated child", parentId: "root", updatedAt: 3 }),
+        session({ id: "grandchild", title: "Needle target", parentId: "child", updatedAt: 4 }),
+      ],
+    };
+
+    const groups = buildGroups(input, {
+      ...view,
+      showChildSessions: true,
+      query: "needle",
+    });
+    const alpha = groups.find((group) => group.project.id === "a");
+    expect(alpha?.tree.map((node) => node.session.id)).toEqual(["root"]);
+    expect(alpha?.tree[0]?.children.map((node) => node.session.id)).toEqual(["child"]);
+    expect(alpha?.tree[0]?.children[0]?.children.map((node) => node.session.id)).toEqual([
+      "grandchild",
+    ]);
+  });
 });

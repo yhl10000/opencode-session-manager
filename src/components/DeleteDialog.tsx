@@ -7,18 +7,30 @@ export type DeleteRequest = {
   readonly path: string;
   readonly ids: readonly string[];
   readonly hiddenChildCount?: number;
+  readonly includeDescendants?: boolean;
 };
 
 type Props = {
   readonly request: DeleteRequest;
   readonly pending: boolean;
   readonly error: UiMessage | null;
+  readonly unselectedChildCount: number;
   readonly onCancel: () => void;
   readonly onConfirm: () => void;
 };
 
-export function DeleteDialog({ request, pending, error, onCancel, onConfirm }: Props) {
+export function DeleteDialog({
+  request,
+  pending,
+  error,
+  unselectedChildCount,
+  onCancel,
+  onConfirm,
+}: Props) {
   const { t, number } = useLocale();
+  const blocked = unselectedChildCount > 0;
+  const descendantCount = request.includeDescendants ? Math.max(0, request.ids.length - 1) : 0;
+  const confirmLabel = descendantCount > 0 ? "confirmDeletionWithChildren" : "confirmDeletion";
   const panel = useRef<HTMLDivElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -65,9 +77,14 @@ export function DeleteDialog({ request, pending, error, onCancel, onConfirm }: P
       >
         <h2 id="delete-title">{t("deleteTitle", { title: request.label || t("untitled") })}</h2>
         <p id="delete-description">
-          {t("deleteExplanation", { count: number(request.ids.length) })}
+          {blocked
+            ? t("deleteBlockedByChildren", { count: number(unselectedChildCount) })
+            : t("deleteExplanation", { count: number(request.ids.length) })}
+          {!blocked && descendantCount > 0 && (
+            <> {t("deleteIncludesDescendants", { count: number(descendantCount) })}</>
+          )}
         </p>
-        {Boolean(request.hiddenChildCount) && (
+        {!blocked && Boolean(request.hiddenChildCount) && (
           <p>{t("hiddenChildren", { count: number(request.hiddenChildCount ?? 0) })}</p>
         )}
         <p className="mono">{request.path}</p>
@@ -80,8 +97,13 @@ export function DeleteDialog({ request, pending, error, onCancel, onConfirm }: P
           <button ref={cancel} type="button" disabled={pending} onClick={onCancel}>
             {t("cancel")}
           </button>
-          <button type="button" className="delete-confirm" disabled={pending} onClick={onConfirm}>
-            {t(pending ? "deleting" : "confirmDeletion")}
+          <button
+            type="button"
+            className="delete-confirm"
+            disabled={pending || blocked}
+            onClick={onConfirm}
+          >
+            {t(pending ? "deleting" : confirmLabel)}
           </button>
         </div>
       </div>

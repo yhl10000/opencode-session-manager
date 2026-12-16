@@ -22,4 +22,8 @@
   .session-select time {
     max-width: 8ch;
   }
+  .session-branch-children {
+    margin-left: var(--s3);
+    padding-left: var(--s1);
+  }
 }

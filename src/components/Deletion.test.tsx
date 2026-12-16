@@ -83,6 +83,37 @@ it("confirms all directory sessions including unloaded and filtered sessions", a
   );
 });
 
+it("deletes a parent and its hidden descendants only after explicit confirmation", async () => {
+  const grandchild = session({ id: "ses_grandchild", parentId: "ses_v2_child" });
+  const unrelated = session({ id: "ses_unrelated" });
+  const before = { ...v2Catalog, sessions: [grandchild, ...v2Catalog.sessions, unrelated] };
+  invoke.mockResolvedValue(before);
+  render(<App />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Delete session Untitled session" }));
+
+  expect(screen.getByRole("dialog")).toHaveTextContent("Permanently delete 3 sessions");
+  expect(screen.getByRole("dialog")).toHaveTextContent("This also deletes 2 child sessions");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(invoke.mock.calls.filter(([command]) => command === "delete_sessions")).toHaveLength(0);
+
+  fireEvent.click(screen.getByRole("button", { name: "Delete session Untitled session" }));
+  invoke.mockResolvedValue({
+    catalog: { ...before, sessions: [unrelated] },
+    deletedIds: ["ses_grandchild", "ses_v2_child", "ses_v2"],
+    errors: [],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Delete session and children" }));
+
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("delete_sessions", {
+      sessionIds: ["ses_v2", "ses_v2_child", "ses_grandchild"],
+    }),
+  );
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
 it("reports deletion failure without hiding the session", async () => {
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name: "Delete session Fix routing" }));
