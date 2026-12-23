@@ -14,10 +14,27 @@ pub(crate) fn read(
     v2: bool,
 ) -> Result<(Vec<PreviewMessage>, bool)> {
     let messages_sql = if v2 {
-        "SELECT id,type,time_created FROM session_message WHERE session_id=?1 ORDER BY seq DESC LIMIT 40"
+        "SELECT m.id,m.type,m.time_created FROM session_message m
+         WHERE m.session_id=?1 AND m.type IN ('user','assistant') AND (
+           (m.type='user' AND CASE WHEN json_valid(m.data) THEN
+             CASE WHEN json_type(m.data,'$.text')='text' THEN length(trim(json_extract(m.data,'$.text'))) ELSE 0 END
+             ELSE 0 END>0) OR
+           (m.type='assistant' AND EXISTS(SELECT 1 FROM session_part p
+             WHERE p.message_id=m.id AND p.session_id=m.session_id AND p.type='text'
+               AND CASE WHEN json_valid(p.data) THEN
+                 CASE WHEN json_type(p.data,'$.text')='text' THEN length(trim(json_extract(p.data,'$.text'))) ELSE 0 END
+                 ELSE 0 END>0))
+         ) ORDER BY m.seq DESC LIMIT 41"
     } else {
-        "SELECT id,CASE WHEN json_valid(data) THEN coalesce(json_extract(data,'$.role'),'unknown') ELSE 'unknown' END,time_created
-        FROM message WHERE session_id=?1 ORDER BY time_created DESC,id DESC LIMIT 40"
+        "SELECT m.id,CASE WHEN json_valid(m.data) THEN coalesce(json_extract(m.data,'$.role'),'unknown') ELSE 'unknown' END,m.time_created
+         FROM message m WHERE m.session_id=?1
+           AND CASE WHEN json_valid(m.data) THEN json_extract(m.data,'$.role') ELSE NULL END IN ('user','assistant')
+           AND EXISTS(SELECT 1 FROM part p WHERE p.message_id=m.id AND p.session_id=m.session_id
+             AND CASE WHEN json_valid(p.data) THEN
+               CASE WHEN json_extract(p.data,'$.type')='text' AND json_type(p.data,'$.text')='text'
+                 THEN length(trim(json_extract(p.data,'$.text'))) ELSE 0 END
+             ELSE 0 END>0)
+         ORDER BY m.time_created DESC,m.id DESC LIMIT 41"
     };
     let mut preview = db
         .prepare(messages_sql)?
@@ -30,12 +47,13 @@ pub(crate) fn read(
             })
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
+    let mut truncated = preview.len() > MESSAGE_LIMIT;
+    preview.truncate(MESSAGE_LIMIT);
     preview.reverse();
-    let mut truncated = session.message_count > i64::try_from(MESSAGE_LIMIT).unwrap_or(i64::MAX);
     let mut remaining = TOTAL_CHAR_LIMIT;
     let parts_sql = if v2 {
         "SELECT substr(json_extract(data,'$.text'),1,4001) FROM session_message
-         WHERE id=?1 AND session_id=?2 AND type IN ('user','synthetic','system','skill') AND json_valid(data) AND json_type(data,'$.text')='text'
+         WHERE id=?1 AND session_id=?2 AND type='user' AND json_valid(data) AND json_type(data,'$.text')='text'
          UNION ALL SELECT substr(json_extract(data,'$.text'),1,4001) FROM
          (SELECT data FROM session_part WHERE message_id=?1 AND session_id=?2 AND type='text' AND json_valid(data) AND json_type(data,'$.text')='text'
           AND EXISTS(SELECT 1 FROM session_message WHERE id=?1 AND session_id=?2 AND type='assistant') ORDER BY ordinal LIMIT 65)"

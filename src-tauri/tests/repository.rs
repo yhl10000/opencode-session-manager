@@ -39,12 +39,25 @@ fn mixed_catalog_uses_only_v2_with_message_metadata_and_tokens() {
 #[test]
 fn v2_detail_reads_message_type_seq_and_text_parts_by_ordinal() {
     let (_temp, repo) = v2_fixture(false).unwrap();
-    Connection::open(repo.database_path()).unwrap().execute(
+    let db = Connection::open(repo.database_path()).unwrap();
+    db.execute(
         "INSERT INTO session_part VALUES ('msg_user','ses_v2',1,'text',1,1,'{\"text\":\"not a user prompt\"}')", [],
     ).unwrap();
+    db.execute_batch("INSERT INTO session_message VALUES
+        ('msg_synthetic','ses_v2','synthetic',4,4,4,'{\"text\":\"background result\"}'),
+        ('msg_system','ses_v2','system',5,5,5,'{\"text\":\"tool catalog update\"}'),
+        ('msg_idle','ses_v2','idle',6,6,6,'{}'),
+        ('msg_tool_only','ses_v2','assistant',7,7,7,'{\"model\":{\"id\":\"new-model\",\"providerID\":\"new-provider\"}}')").unwrap();
+    for seq in 8..=52 {
+        db.execute(
+            "INSERT INTO session_message VALUES (?1,'ses_v2','synthetic',?2,?2,?2,'{\"text\":\"internal result\"}')",
+            rusqlite::params![format!("internal_{seq}"), seq],
+        )
+        .unwrap();
+    }
     let detail = repo.detail("ses_v2").unwrap();
     assert_eq!(detail.session.title, "");
-    assert_eq!(detail.session.message_count, 3);
+    assert_eq!(detail.session.message_count, 52);
     assert_eq!(detail.session.model.as_deref(), Some("new-model"));
     assert_eq!(detail.session.tokens, Some(20));
     assert_eq!(
@@ -53,12 +66,12 @@ fn v2_detail_reads_message_type_seq_and_text_parts_by_ordinal() {
             .iter()
             .map(|m| m.id.as_str())
             .collect::<Vec<_>>(),
-        ["msg_user", "msg_old", "msg_new"]
+        ["msg_user", "msg_new"]
     );
     assert_eq!(detail.preview[0].role, "user");
     assert_eq!(detail.preview[0].text, "question");
-    assert_eq!(detail.preview[2].role, "assistant");
-    assert_eq!(detail.preview[2].text, "first\nsecond");
+    assert_eq!(detail.preview[1].role, "assistant");
+    assert_eq!(detail.preview[1].text, "first\nsecond");
     assert!(!detail.preview_truncated);
     assert!(
         repo.connect()
@@ -158,6 +171,24 @@ fn v2_preview_keeps_last_forty_and_unicode_budgets() {
         db.execute(
             "INSERT INTO session_message VALUES (?1,'ses_v2','user',?2,?2,?2,?3)",
             rusqlite::params![format!("msg_{seq}"), seq, data],
+        )
+        .unwrap();
+    }
+    for seq in 46..=95 {
+        let kind = match seq % 4 {
+            0 => "synthetic",
+            1 => "system",
+            2 => "idle",
+            _ => "assistant",
+        };
+        let data = if kind == "assistant" {
+            "{}"
+        } else {
+            "{\"text\":\"internal event\"}"
+        };
+        db.execute(
+            "INSERT INTO session_message VALUES (?1,'ses_v2',?2,?3,?3,?3,?4)",
+            rusqlite::params![format!("internal_{seq}"), kind, seq, data],
         )
         .unwrap();
     }
@@ -266,6 +297,41 @@ fn detail_keeps_last_forty_in_chronological_order() {
     assert_eq!(detail.preview.last().unwrap().created_at, 45);
     assert!(detail.preview_truncated);
     assert_eq!(detail.preview.first().unwrap().text, "hello");
+}
+
+#[test]
+fn v1_preview_uses_only_text_user_and_assistant_messages_before_limit() {
+    let (_temp, repo) = fixture().unwrap();
+    let db = Connection::open(repo.database_path()).unwrap();
+    for (id, role, time, text) in [
+        ("msg_synthetic", "synthetic", 46, Some("shell result")),
+        ("msg_system", "system", 47, Some("system notice")),
+        ("msg_empty_assistant", "assistant", 48, None),
+    ] {
+        let data = serde_json::json!({"role": role}).to_string();
+        db.execute(
+            "INSERT INTO message VALUES (?1,'ses_a',?2,?3)",
+            rusqlite::params![id, time, data],
+        )
+        .unwrap();
+        if let Some(text) = text {
+            let part = serde_json::json!({"type":"text","text":text}).to_string();
+            db.execute(
+                "INSERT INTO part VALUES (?1,?2,'ses_a',?3,?4)",
+                rusqlite::params![format!("part_{id}"), id, time, part],
+            )
+            .unwrap();
+        }
+    }
+
+    let detail = repo.detail("ses_a").unwrap();
+
+    assert_eq!(detail.preview.len(), 40);
+    assert_eq!(detail.preview.first().unwrap().id, "msg_6");
+    assert_eq!(detail.preview.last().unwrap().id, "msg_45");
+    assert!(detail.preview.iter().all(|message| {
+        (message.role == "user" || message.role == "assistant") && !message.text.trim().is_empty()
+    }));
 }
 
 #[test]

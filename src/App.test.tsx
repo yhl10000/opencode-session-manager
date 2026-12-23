@@ -48,7 +48,7 @@ it("loads preview only when a session is selected", async () => {
   expect(await screen.findByText("Preview content")).toBeInTheDocument();
   expect(invoke).toHaveBeenCalledWith("get_session_detail", { sessionId: "ses_a" });
 });
-it("renders V2 optional metadata, parent sessions, empty titles and V2-specific preview roles", async () => {
+it("renders V2 optional metadata, parent sessions, empty titles and conversation-only preview", async () => {
   invoke.mockImplementation(async (command, args) => {
     if (command === "get_catalog") return v2Catalog;
     if (command === "get_session_detail") {
@@ -56,7 +56,13 @@ it("renders V2 optional metadata, parent sessions, empty titles and V2-specific 
       if (!selected) throw new Error("Missing fixture session");
       return {
         session: selected,
-        preview: [{ id: "m1", role: "synthetic", text: "V2 preview", createdAt: 2 }],
+        preview: [
+          { id: "synthetic", role: "synthetic", text: "Synthetic shell result", createdAt: 2 },
+          { id: "system", role: "system", text: "Tool catalog notice", createdAt: 3 },
+          { id: "idle", role: "idle", text: "", createdAt: 4 },
+          { id: "empty", role: "assistant", text: "  ", createdAt: 5 },
+          { id: "m1", role: "assistant", text: "V2 preview", createdAt: 6 },
+        ],
         previewTruncated: false,
       };
     }
@@ -78,8 +84,11 @@ it("renders V2 optional metadata, parent sessions, empty titles and V2-specific 
   await userEvent.click(screen.getByRole("button", { name: "Select Child session" }));
 
   expect(await screen.findByText("ses_v2")).toBeInTheDocument();
-  expect(screen.getByText("synthetic")).toBeInTheDocument();
   expect(screen.getByText("V2 preview")).toBeInTheDocument();
+  expect(screen.queryByText("synthetic")).not.toBeInTheDocument();
+  expect(screen.queryByText("Synthetic shell result")).not.toBeInTheDocument();
+  expect(screen.queryByText("Tool catalog notice")).not.toBeInTheDocument();
+  expect(screen.queryByText("No text content")).not.toBeInTheDocument();
 });
 it("opens a project folder through the existing session directory command", async () => {
   render(<App />);

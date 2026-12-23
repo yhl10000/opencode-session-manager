@@ -51,13 +51,18 @@ function Preview({
           <Message message={state.error} />
         </StatePanel>
       );
-    case "ready":
+    case "ready": {
+      const messages = state.data.preview.filter(
+        (message) =>
+          (message.role === "user" || message.role === "assistant") &&
+          message.text.trim().length > 0,
+      );
       return (
         <>
-          {state.data.preview.length === 0 && (
+          {messages.length === 0 && (
             <StatePanel title={t("noPreview")}>{t("noPreviewExplanation")}</StatePanel>
           )}
-          {state.data.preview.map((message) => (
+          {messages.map((message) => (
             <article className="preview-message" key={message.id}>
               <div className="message-heading">
                 <strong>
@@ -70,12 +75,13 @@ function Preview({
                 </strong>
                 <time>{localTime(message.createdAt, locale)}</time>
               </div>
-              <pre>{message.text || t("noText")}</pre>
+              <pre>{message.text}</pre>
             </article>
           ))}
           {state.data.previewTruncated && <p className="preview-note">{t("previewTruncated")}</p>}
         </>
       );
+    }
     default:
       return assertNever(state);
   }
