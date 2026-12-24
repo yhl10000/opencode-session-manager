@@ -70,6 +70,7 @@ function Workspace() {
   const [overlayAppearance, setOverlayAppearance] = useState<ActiveOverlayAppearance>({
     opacity: 84,
     color: null,
+    showMachineName: true,
   });
   const appearanceTimer = useRef<number | null>(null);
   const appearanceDirty = useRef(false);
@@ -320,6 +321,19 @@ function Workspace() {
                   </button>
                 </div>
               </div>
+              <label className="overlay-setting-toggle">
+                <span>{t("overlayShowMachineName")}</span>
+                <input
+                  type="checkbox"
+                  checked={overlayAppearance.showMachineName}
+                  onChange={(event) =>
+                    updateOverlayAppearance({
+                      ...overlayAppearance,
+                      showMachineName: event.currentTarget.checked,
+                    })
+                  }
+                />
+              </label>
             </section>
           )}
         </div>

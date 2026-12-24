@@ -94,6 +94,18 @@ html.overlay-mode #root {
   padding: 0 var(--s2);
   font-size: var(--text-xs);
 }
+.overlay-setting-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  color: var(--secondary);
+  font-size: var(--text-xs);
+}
+.overlay-setting-toggle input {
+  margin: 0;
+  accent-color: var(--accent);
+}
 .overlay-shell {
   position: relative;
   width: 100%;
@@ -142,11 +154,17 @@ html.overlay-mode #root {
 .overlay-custom .overlay-title svg {
   color: var(--overlay-fg);
 }
-.overlay-count {
+.overlay-machine-name {
   color: var(--overlay-fg-muted, var(--secondary));
   font-size: 11px;
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  min-width: 0;
+  max-width: 20ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.overlay-title-separator {
+  color: var(--overlay-fg-muted, var(--secondary));
 }
 .overlay-close {
   width: 28px;

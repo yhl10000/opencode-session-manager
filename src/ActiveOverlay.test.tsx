@@ -91,6 +91,7 @@ beforeEach(() => {
   overlay.setEnabled.mockReset().mockResolvedValue(undefined);
   overlay.getSnapshot.mockReset().mockResolvedValue({
     revision: 1,
+    machineName: "HOST-01",
     rows: [],
     onlineInstances: 1,
     connectingInstances: 0,
@@ -99,7 +100,11 @@ beforeEach(() => {
   overlay.close.mockReset().mockResolvedValue(undefined);
   overlay.select.mockReset().mockResolvedValue(undefined);
   overlay.dismiss.mockReset().mockResolvedValue(undefined);
-  overlay.getAppearance.mockReset().mockResolvedValue({ opacity: 84, color: null });
+  overlay.getAppearance.mockReset().mockResolvedValue({
+    opacity: 84,
+    color: null,
+    showMachineName: true,
+  });
   overlay.setAppearance.mockReset().mockResolvedValue(undefined);
   overlay.beginResize.mockReset().mockResolvedValue(undefined);
   tauriWindow.startResizeDragging.mockReset().mockResolvedValue(undefined);
@@ -185,6 +190,7 @@ it("renders dedicated overlay route without catalog/monitor_start, guards revisi
   window.history.replaceState(null, "", "/?view=active-overlay");
   overlay.getSnapshot.mockResolvedValue({
     revision: 2,
+    machineName: "HOST-01",
     rows: [
       {
         instanceId: "inst-1",
@@ -225,6 +231,7 @@ it("renders dedicated overlay route without catalog/monitor_start, guards revisi
     for (const cb of overlay.updateListeners) {
       cb({
         revision: 1,
+        machineName: "HOST-01",
         rows: [],
         onlineInstances: 0,
         connectingInstances: 0,
@@ -241,12 +248,12 @@ it("renders dedicated overlay route without catalog/monitor_start, guards revisi
   expect(overlay.close).toHaveBeenCalledOnce();
 });
 
-it("makes the title text and count draggable without including the close button", () => {
+it("shows the machine name in the title and keeps the title draggable", async () => {
   window.history.replaceState(null, "", "/?view=active-overlay");
   render(<App />);
-  const title = screen.getByText("Desktop overlay", { exact: true });
-  const count = screen.getByText("0 active", { exact: true });
-  for (const element of [title, count]) {
+  const title = screen.getByText("Agent sessions", { exact: true });
+  const machineName = await screen.findByText("HOST-01", { exact: true });
+  for (const element of [title, machineName]) {
     expect(element.closest("[data-tauri-drag-region]")).toHaveAttribute(
       "data-tauri-drag-region",
       "deep",
@@ -258,9 +265,27 @@ it("makes the title text and count draggable without including the close button"
   );
 });
 
+it("defaults machine name display on and persists changes from overlay settings", async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "Overlay appearance settings" }));
+
+  const machineName = screen.getByRole("checkbox", { name: "Show machine name" });
+  expect(machineName).toBeChecked();
+  await user.click(machineName);
+
+  await waitFor(() =>
+    expect(overlay.setAppearance).toHaveBeenLastCalledWith({
+      opacity: 84,
+      color: null,
+      showMachineName: false,
+    }),
+  );
+});
+
 it("adjusts overlay opacity/color settings while closed with debounced persistence", async () => {
   const user = userEvent.setup();
-  overlay.getAppearance.mockResolvedValue({ opacity: 84, color: null });
+  overlay.getAppearance.mockResolvedValue({ opacity: 84, color: null, showMachineName: true });
   render(<App />);
   const gear = await screen.findByRole("button", { name: "Overlay appearance settings" });
   await user.click(gear);
@@ -270,26 +295,42 @@ it("adjusts overlay opacity/color settings while closed with debounced persisten
   fireEvent.change(slider, { target: { value: "60" } });
   fireEvent.change(slider, { target: { value: "72" } });
   await waitFor(() =>
-    expect(overlay.setAppearance).toHaveBeenCalledWith({ opacity: 72, color: null }),
+    expect(overlay.setAppearance).toHaveBeenCalledWith({
+      opacity: 72,
+      color: null,
+      showMachineName: true,
+    }),
   );
   expect(overlay.setAppearance).toHaveBeenCalledTimes(1);
 
   const colorInput = screen.getByLabelText("Background color");
   fireEvent.change(colorInput, { target: { value: "#123456" } });
   await waitFor(() =>
-    expect(overlay.setAppearance).toHaveBeenLastCalledWith({ opacity: 72, color: "#123456" }),
+    expect(overlay.setAppearance).toHaveBeenLastCalledWith({
+      opacity: 72,
+      color: "#123456",
+      showMachineName: true,
+    }),
   );
 
   await user.click(screen.getByRole("button", { name: "Follow theme" }));
   await waitFor(() =>
-    expect(overlay.setAppearance).toHaveBeenLastCalledWith({ opacity: 72, color: null }),
+    expect(overlay.setAppearance).toHaveBeenLastCalledWith({
+      opacity: 72,
+      color: null,
+      showMachineName: true,
+    }),
   );
   expect(monitor.start).not.toHaveBeenCalled();
 });
 
 it("applies live overlay appearance background CSS and starts SouthEast resize dragging", async () => {
   window.history.replaceState(null, "", "/?view=active-overlay");
-  overlay.getAppearance.mockResolvedValue({ opacity: 70, color: "#102030" });
+  overlay.getAppearance.mockResolvedValue({
+    opacity: 70,
+    color: "#102030",
+    showMachineName: true,
+  });
   render(<App />);
   const shell = await waitFor(() => {
     const el = document.querySelector<HTMLElement>(".overlay-shell");
@@ -300,7 +341,8 @@ it("applies live overlay appearance background CSS and starts SouthEast resize d
   expect(shell).not.toBeNull();
 
   await act(async () => {
-    for (const cb of overlay.appearanceListeners) cb({ opacity: 50, color: null });
+    for (const cb of overlay.appearanceListeners)
+      cb({ opacity: 50, color: null, showMachineName: true });
   });
   expect(shell?.style.getPropertyValue("--overlay-bg")).toBe(
     "color-mix(in srgb, var(--panel) 50%, transparent)",
@@ -314,7 +356,11 @@ it("applies live overlay appearance background CSS and starts SouthEast resize d
 
 it("picks readable light or dark overlay text contrast for custom grey and purple backgrounds", async () => {
   window.history.replaceState(null, "", "/?view=active-overlay");
-  overlay.getAppearance.mockResolvedValue({ opacity: 80, color: "#909090" });
+  overlay.getAppearance.mockResolvedValue({
+    opacity: 80,
+    color: "#909090",
+    showMachineName: true,
+  });
   render(<App />);
   const shell = await waitFor(() => {
     const el = document.querySelector<HTMLElement>(".overlay-shell");
@@ -324,13 +370,15 @@ it("picks readable light or dark overlay text contrast for custom grey and purpl
   expect(shell?.style.getPropertyValue("--overlay-fg-muted")).toContain("17, 22, 28");
 
   await act(async () => {
-    for (const cb of overlay.appearanceListeners) cb({ opacity: 80, color: "#3b1d5e" });
+    for (const cb of overlay.appearanceListeners)
+      cb({ opacity: 80, color: "#3b1d5e", showMachineName: true });
   });
   expect(shell?.style.getPropertyValue("--overlay-fg")).toBe("#f5f7fa");
   expect(shell?.style.getPropertyValue("--overlay-fg-muted")).toContain("245, 247, 250");
 
   await act(async () => {
-    for (const cb of overlay.appearanceListeners) cb({ opacity: 84, color: null });
+    for (const cb of overlay.appearanceListeners)
+      cb({ opacity: 84, color: null, showMachineName: true });
   });
   expect(shell?.style.getPropertyValue("--overlay-fg")).toBe("var(--text)");
 });
@@ -339,6 +387,7 @@ it("shows the active tool badge in overlay rows and clears it when removed", asy
   window.history.replaceState(null, "", "/?view=active-overlay");
   overlay.getSnapshot.mockResolvedValue({
     revision: 1,
+    machineName: "HOST-01",
     rows: [
       {
         instanceId: "inst-1",
@@ -364,6 +413,7 @@ it("shows the active tool badge in overlay rows and clears it when removed", asy
     for (const cb of overlay.updateListeners) {
       cb({
         revision: 2,
+        machineName: "HOST-01",
         rows: [
           {
             instanceId: "inst-1",
@@ -385,10 +435,11 @@ it("shows the active tool badge in overlay rows and clears it when removed", asy
   expect(within(row).queryByText("execute")).not.toBeInTheDocument();
 });
 
-it("shows remove only for removable ended rows, hides it on reactivation, and counts only active rows", async () => {
+it("shows remove only for removable ended rows, hides it on reactivation, and omits the active count", async () => {
   window.history.replaceState(null, "", "/?view=active-overlay");
   overlay.getSnapshot.mockResolvedValue({
     revision: 1,
+    machineName: "HOST-01",
     rows: [
       {
         instanceId: "inst-1",
@@ -423,7 +474,8 @@ it("shows remove only for removable ended rows, hides it on reactivation, and co
   const initialLiveList = await screen.findByRole("list", { name: "Live sessions" });
   expect(within(initialLiveList).getByText("Long task")).toBeInTheDocument();
   expect(within(initialLiveList).getByText("Disconnected task")).toBeInTheDocument();
-  expect(screen.getByText("1 active")).toBeInTheDocument();
+  expect(screen.getByText("HOST-01")).toBeInTheDocument();
+  expect(screen.queryByText("1 active")).not.toBeInTheDocument();
   expect(screen.queryByRole("region", { name: /Completed/ })).not.toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Remove Long task from overlay" }),
@@ -436,6 +488,7 @@ it("shows remove only for removable ended rows, hides it on reactivation, and co
     for (const cb of overlay.updateListeners) {
       cb({
         revision: 2,
+        machineName: "HOST-01",
         rows: [
           {
             instanceId: "inst-1",
@@ -455,7 +508,7 @@ it("shows remove only for removable ended rows, hides it on reactivation, and co
       });
     }
   });
-  expect(screen.getByText("0 active")).toBeInTheDocument();
+  expect(screen.queryByText("0 active")).not.toBeInTheDocument();
   expect(screen.queryByRole("list", { name: "Live sessions" })).not.toBeInTheDocument();
   const completedSection = screen.getByRole("region", { name: "Completed (1)" });
   expect(within(completedSection).getByText("Completed")).toBeInTheDocument();
@@ -469,6 +522,7 @@ it("shows remove only for removable ended rows, hides it on reactivation, and co
     for (const cb of overlay.updateListeners) {
       cb({
         revision: 3,
+        machineName: "HOST-01",
         rows: [
           {
             instanceId: "inst-1",
@@ -488,7 +542,7 @@ it("shows remove only for removable ended rows, hides it on reactivation, and co
       });
     }
   });
-  expect(screen.getByText("1 active")).toBeInTheDocument();
+  expect(screen.queryByText("1 active")).not.toBeInTheDocument();
   expect(screen.queryByRole("region", { name: /Completed/ })).not.toBeInTheDocument();
   const reactivatedList = screen.getByRole("list", { name: "Live sessions" });
   expect(within(reactivatedList).getByText("Long task")).toBeInTheDocument();
@@ -502,6 +556,7 @@ it("shows remove only for removable ended rows, hides it on reactivation, and co
     for (const cb of overlay.updateListeners) {
       cb({
         revision: 4,
+        machineName: "HOST-01",
         rows: [
           {
             instanceId: "inst-1",

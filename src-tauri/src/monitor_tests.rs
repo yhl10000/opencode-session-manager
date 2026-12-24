@@ -142,12 +142,14 @@ fn floating_preferences_survive_reopening_and_reject_invalid_appearance()
         preferences.appearance()?,
         Appearance {
             opacity: 84,
-            color: None
+            color: None,
+            show_machine_name: true,
         }
     );
     let appearance = Appearance {
         opacity: 60,
         color: Some("#224466".into()),
+        show_machine_name: true,
     };
     let bounds = OverlayBounds {
         x: -1450,
@@ -162,7 +164,8 @@ fn floating_preferences_survive_reopening_and_reject_invalid_appearance()
         preferences
             .set_appearance(Appearance {
                 opacity: 26,
-                color: Some("red".into())
+                color: Some("red".into()),
+                show_machine_name: true,
             })
             .is_err()
     );
@@ -170,6 +173,44 @@ fn floating_preferences_survive_reopening_and_reject_invalid_appearance()
     assert_eq!(reopened.appearance()?, appearance);
     assert_eq!(reopened.bounds()?, Some(bounds));
     Ok(())
+}
+
+#[test]
+fn floating_machine_name_defaults_on_and_survives_preference_migration()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::active_overlay_preferences::{Appearance, OverlayPreferences};
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("config").join("active-overlay.json");
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    std::fs::write(
+        &path,
+        r##"{"appearance":{"opacity":60,"color":"#224466"}}"##,
+    )?;
+
+    let preferences = OverlayPreferences::load(Some(path.clone()));
+    let initial = serde_json::to_value(preferences.appearance()?)?;
+    assert_eq!(initial["showMachineName"], true);
+    assert_eq!(initial["opacity"], 60);
+    assert_eq!(initial["color"], "#224466");
+
+    let mut disabled = initial;
+    disabled["showMachineName"] = json!(false);
+    preferences.set_appearance(serde_json::from_value::<Appearance>(disabled)?)?;
+
+    let reopened = OverlayPreferences::load(Some(path));
+    assert_eq!(
+        serde_json::to_value(reopened.appearance()?)?["showMachineName"],
+        false
+    );
+    Ok(())
+}
+
+#[test]
+fn floating_snapshot_includes_host_machine_name() {
+    let expected = std::env::var("COMPUTERNAME").unwrap_or_default();
+    let snapshot = json!(crate::active_overlay::OverlayCache::default().snapshot());
+
+    assert_eq!(snapshot["machineName"], expected);
 }
 
 #[test]

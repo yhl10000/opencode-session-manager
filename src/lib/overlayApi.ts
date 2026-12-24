@@ -16,6 +16,7 @@ const activeOverlayRowSchema = z.object({
 
 export const activeOverlaySnapshotSchema = z.object({
   revision: z.number().int().nonnegative(),
+  machineName: z.string(),
   rows: z.array(activeOverlayRowSchema),
   onlineInstances: z.number().int().nonnegative(),
   connectingInstances: z.number().int().nonnegative(),
@@ -33,6 +34,7 @@ export const activeOverlayAppearanceSchema = z.object({
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
     .nullable(),
+  showMachineName: z.boolean(),
 });
 
 export type ActiveOverlayRow = z.input<typeof activeOverlayRowSchema>;

@@ -24,6 +24,7 @@ pub(crate) struct OverlayRow {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct OverlaySnapshot {
     revision: u64,
+    pub machine_name: String,
     pub rows: Vec<OverlayRow>,
     online_instances: usize,
     connecting_instances: usize,
@@ -173,6 +174,10 @@ impl OverlayCache {
     pub fn snapshot(&self) -> OverlaySnapshot {
         let mut result = OverlaySnapshot {
             revision: self.revision,
+            machine_name: std::env::var("COMPUTERNAME")
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
             ..OverlaySnapshot::default()
         };
         for instance in self.instances.values() {

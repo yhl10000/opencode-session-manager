@@ -4,9 +4,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::{fs, io::Read, path::PathBuf, sync::Mutex};
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
 pub(crate) struct Appearance {
     pub opacity: u8,
     pub color: Option<String>,
+    pub show_machine_name: bool,
 }
 
 impl Default for Appearance {
@@ -14,6 +16,7 @@ impl Default for Appearance {
         Self {
             opacity: 84,
             color: None,
+            show_machine_name: true,
         }
     }
 }

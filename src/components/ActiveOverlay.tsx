@@ -23,7 +23,11 @@ import {
   selectActiveOverlaySession,
 } from "../lib/overlayApi";
 
-const DEFAULT_APPEARANCE: ActiveOverlayAppearance = { opacity: 84, color: null };
+const DEFAULT_APPEARANCE: ActiveOverlayAppearance = {
+  opacity: 84,
+  color: null,
+  showMachineName: true,
+};
 
 const OVERLAY_STATUS_KEYS = {
   running: "statusRunning",
@@ -188,9 +192,9 @@ export function ActiveOverlay() {
   }
 
   const rows = snapshot?.rows ?? [];
+  const machineName = snapshot?.machineName.trim() ?? "";
   const mainRows = rows.filter((row) => row.status !== "completed");
   const completedRows = rows.filter((row) => row.status === "completed");
-  const activeCount = rows.filter((row) => isOverlayRowActive(row.status)).length;
   const online = snapshot?.onlineInstances ?? 0;
   const connecting = snapshot?.connectingInstances ?? 0;
   const unavailable = snapshot?.unavailableInstances ?? 0;
@@ -212,10 +216,17 @@ export function ActiveOverlay() {
         <span className="overlay-title">
           <span className={`connection-dot ${connectionState}`} aria-hidden="true" />
           <Activity aria-hidden="true" />
-          <strong>{t("desktopOverlay")}</strong>
-          <span className="overlay-count">
-            {t("overlayActiveCount", { count: number(activeCount) })}
-          </span>
+          {appearance.showMachineName && machineName && (
+            <span className="overlay-machine-name" title={machineName}>
+              {machineName}
+            </span>
+          )}
+          {appearance.showMachineName && machineName && (
+            <span className="overlay-title-separator" aria-hidden="true">
+              ·
+            </span>
+          )}
+          <strong>{t("overlayTitle")}</strong>
         </span>
         <button
           type="button"
