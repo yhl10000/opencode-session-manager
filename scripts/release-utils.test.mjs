@@ -31,6 +31,21 @@ function run(root, ...args) {
   return spawnSync(process.execPath, [script, ...args], { cwd: root, encoding: 'utf8' });
 }
 
+test('NSIS defaults preserve an install and leave desktop shortcuts unchecked', () => {
+  const tauriDir = fileURLToPath(new URL('../src-tauri/', import.meta.url));
+  const config = JSON.parse(readFileSync(join(tauriDir, 'tauri.conf.json'), 'utf8'));
+  const nsis = config.bundle.windows.nsis;
+  assert.equal(nsis.template, 'windows/installer.nsi');
+  assert.equal(nsis.installerHooks, 'windows/installer-hooks.nsh');
+  const template = readFileSync(join(tauriDir, nsis.template), 'utf8');
+  const hooks = readFileSync(join(tauriDir, nsis.installerHooks), 'utf8');
+  assert.match(template, /\$ReinstallPageCheck = 1/);
+  assert.match(template, /\$ReinstallPageCheck = 2/);
+  assert.match(template, /\$R0 = 0[\s\S]*?SendMessage \$R2 \$\{BM_SETCHECK\}/);
+  assert.match(template, /\$R0 = 1[\s\S]*?SendMessage \$R3 \$\{BM_SETCHECK\}/);
+  assert.match(hooks, /MUI_FINISHPAGE_SHOWREADME_NOTCHECKED/);
+});
+
 test('validates matching stable tag when all scoped versions agree', (context) => {
   const root = fixture(context);
   const result = run(root, 'validate', 'v1.2.3');
