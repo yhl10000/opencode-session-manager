@@ -118,10 +118,16 @@ export const chinese = {
   hiddenChildren: "包含 {count} 个隐藏的子会话。",
   deleteBlockedByChildren:
     "还有 {count} 个子会话未选中。请取消后重新打开删除确认，或开启「显示子会话」检查。",
+  deleteNeedsReview:
+    "此目录在其他目录中还有 {count} 个子会话待加入。请先查看删除范围，再确认删除。",
+  deleteReviewHeading: "额外加入的子会话（{count} 个）",
+  deleteScopeChanged: "删除范围已变化。请取消并重新打开删除以复核最新的会话范围。",
   deleteIncludesDescendants: "其中包含 {count} 个子会话（包括隐藏的子会话）。",
   deleting: "正在删除...",
   confirmDeletion: "确认删除",
   confirmDeletionWithChildren: "删除会话及其子会话",
+  reviewDeletionScope: "查看删除范围",
+  confirmCascadeDeletion: "确认级联删除",
   loadingPreview: "正在加载只读预览...",
   previewFailed: "无法加载预览",
   retryPreview: "重试预览",

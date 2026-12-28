@@ -118,10 +118,17 @@ export const english = {
   hiddenChildren: "Includes {count} hidden child sessions.",
   deleteBlockedByChildren:
     "Child sessions outside this selection: {count}. Cancel and reopen deletion or turn on Show child sessions to review them.",
+  deleteNeedsReview:
+    "This directory has {count} child sessions in other directories. Review the deletion scope before confirming.",
+  deleteReviewHeading: "Additional child sessions ({count})",
+  deleteScopeChanged:
+    "Deletion scope changed. Cancel and reopen deletion to review the updated sessions.",
   deleteIncludesDescendants: "This also deletes {count} child sessions, including hidden ones.",
   deleting: "Deleting...",
   confirmDeletion: "Confirm deletion",
   confirmDeletionWithChildren: "Delete session and children",
+  reviewDeletionScope: "Review deletion scope",
+  confirmCascadeDeletion: "Confirm cascade deletion",
   loadingPreview: "Loading read-only preview...",
   previewFailed: "Preview could not load",
   retryPreview: "Retry preview",

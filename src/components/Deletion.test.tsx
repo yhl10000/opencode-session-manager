@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { catalog, session, v2Catalog } from "../test/fixtures";
@@ -219,6 +219,79 @@ it("discloses children hidden by search even when child visibility is enabled", 
   fireEvent.click(screen.getByRole("button", { name: "Delete project Alpha" }));
 
   expect(screen.getByRole("dialog")).toHaveTextContent("1 hidden child sessions");
+});
+
+const crossDirectoryCatalog = {
+  ...catalog,
+  sessions: [
+    ...catalog.sessions,
+    session({
+      id: "child",
+      parentId: "ses_a",
+      projectId: "b",
+      directory: "Q:\\beta",
+      title: "External child",
+    }),
+    session({
+      id: "grandchild",
+      parentId: "child",
+      projectId: "b",
+      directory: "Q:\\beta",
+      title: "External grandchild",
+    }),
+  ],
+};
+
+it("reviews cross-directory descendants before confirming the exact cascade", async () => {
+  invoke.mockResolvedValue(crossDirectoryCatalog);
+  render(<App />);
+  const open = await screen.findByRole("button", { name: "Delete project Alpha" });
+  const review = () => {
+    fireEvent.click(open);
+    fireEvent.click(screen.getByRole("button", { name: "Review deletion scope" }));
+  };
+
+  review();
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByText("Q:\\beta")).toBeInTheDocument();
+  expect(dialog.getByText("External child")).toBeInTheDocument();
+  expect(dialog.getByText("External grandchild")).toBeInTheDocument();
+  expect(dialog.getByText(/permanently delete 3 sessions/i)).toBeInTheDocument();
+  expect(invoke).not.toHaveBeenCalledWith("delete_sessions", expect.anything());
+  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(invoke).not.toHaveBeenCalledWith("delete_sessions", expect.anything());
+
+  review();
+  invoke.mockResolvedValue({
+    catalog: { ...catalog, sessions: [catalog.sessions[1]] },
+    deletedIds: ["grandchild", "child", "ses_a"],
+    errors: [],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Confirm cascade deletion" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(invoke.mock.calls.filter(([command]) => command === "delete_sessions")).toEqual([
+    ["delete_sessions", { sessionIds: ["ses_a", "child", "grandchild"] }],
+  ]);
+});
+
+it("requires a fresh review when a new descendant appears", async () => {
+  invoke.mockResolvedValue(crossDirectoryCatalog);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Delete project Alpha" }));
+  fireEvent.click(screen.getByRole("button", { name: "Review deletion scope" }));
+  invoke.mockResolvedValue({
+    ...crossDirectoryCatalog,
+    sessions: [
+      ...crossDirectoryCatalog.sessions,
+      session({ id: "new-child", parentId: "grandchild" }),
+    ],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Refresh sessions" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(/scope changed/i);
+  expect(screen.getByRole("button", { name: "Confirm cascade deletion" })).toBeDisabled();
+  expect(invoke).not.toHaveBeenCalledWith("delete_sessions", expect.anything());
 });
 
 it("clears a deleted selection rather than restoring it when a later catalog contains the ID", async () => {

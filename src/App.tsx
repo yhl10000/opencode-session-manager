@@ -511,6 +511,8 @@ function Workspace() {
           pending={deletion.pending}
           error={deletion.error}
           unselectedChildCount={deletion.unselectedChildCount}
+          review={deletion.review}
+          scopeChanged={deletion.scopeChanged}
           onCancel={deletion.cancel}
           onConfirm={() => void deletion.confirm()}
         />

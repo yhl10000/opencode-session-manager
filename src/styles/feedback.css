@@ -108,6 +108,40 @@
 .row-delete {
   color: var(--error);
 }
+.delete-dialog-review {
+  max-height: min(82dvh, 720px);
+  overflow-y: auto;
+}
+.delete-review-heading {
+  color: var(--secondary);
+  font-size: var(--text-xs);
+}
+.delete-review-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  margin-top: var(--s2);
+  padding: var(--s3);
+  border: var(--line) solid var(--border);
+  border-radius: var(--r2);
+  background: var(--inset);
+}
+.delete-review-dir {
+  color: var(--secondary);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+.delete-review-sessions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  margin: var(--s1) 0 0 var(--s4);
+  padding: 0;
+}
+.delete-review-sessions li {
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
 .rename-dialog label {
   display: block;
   margin-top: var(--s4);
