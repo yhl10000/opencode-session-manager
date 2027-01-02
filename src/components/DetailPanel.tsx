@@ -63,7 +63,12 @@ function Preview({
             <StatePanel title={t("noPreview")}>{t("noPreviewExplanation")}</StatePanel>
           )}
           {messages.map((message) => (
-            <article className="preview-message" key={message.id}>
+            <article
+              className={
+                message.role === "user" ? "preview-message preview-message-user" : "preview-message"
+              }
+              key={message.id}
+            >
               <div className="message-heading">
                 <strong>
                   {message.role === "user" ||

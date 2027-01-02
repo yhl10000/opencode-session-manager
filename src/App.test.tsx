@@ -316,3 +316,29 @@ it("refreshes selected session metadata without resetting project pagination", a
   expect(screen.getAllByRole("button", { name: /Select Alpha/ })).toHaveLength(40);
   expect(invoke.mock.calls.filter(([command]) => command === "get_catalog")).toHaveLength(1);
 });
+
+it("highlights only user messages in session preview", async () => {
+  invoke.mockImplementation(async (command, args) => {
+    if (command === "get_catalog") return catalog;
+    if (command === "get_session_detail") {
+      return {
+        session: session({ id: String(args?.["sessionId"]) }),
+        preview: [
+          { id: "m1", role: "user", text: "User question", createdAt: 2 },
+          { id: "m2", role: "assistant", text: "Assistant reply", createdAt: 3 },
+        ],
+        previewTruncated: false,
+      };
+    }
+    throw new Error(`Unexpected test command: ${command}`);
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: /Select Fix routing/ }));
+
+  const userArticle = (await screen.findByText("User question")).closest("article");
+  const assistantArticle = screen.getByText("Assistant reply").closest("article");
+
+  expect(userArticle).toHaveClass("preview-message", "preview-message-user");
+  expect(assistantArticle).toHaveClass("preview-message");
+  expect(assistantArticle).not.toHaveClass("preview-message-user");
+});
